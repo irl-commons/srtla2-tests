@@ -2,7 +2,8 @@ FROM node@sha256:6f08a523443ddedf52941874c203475b0ad503e859ad70cb26ab8be9a517dbd
 FROM ubuntu@sha256:9c7f200c07e3d4a03e7249d2c16bf66a51120fb876aa2242cf31451412543289 AS base
 COPY --from=certificates /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY ubuntu.sources /etc/apt/sources.list.d/ubuntu.sources
-RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+COPY apt-install.sh /usr/local/lib/apt-install.sh
+RUN bash /usr/local/lib/apt-install.sh \
     binutils ca-certificates cmake curl g++ gcc git libc6-dev make pkg-config xz-utils \
     && rm -rf /var/lib/apt/lists/*
 
@@ -24,17 +25,17 @@ RUN curl -fsSLo /tmp/rustup-init https://static.rust-lang.org/rustup/archive/1.2
 ENV PATH=/work/home/.cargo/bin:$PATH
 
 FROM rust AS gst
-RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+RUN bash /usr/local/lib/apt-install.sh \
     gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-bad gstreamer1.0-libav \
     libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
     && rm -rf /var/lib/apt/lists/*
 
 FROM base AS jvm
-RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+RUN bash /usr/local/lib/apt-install.sh \
     openjdk-21-jdk-headless \
     && rm -rf /var/lib/apt/lists/*
 
 FROM rust AS rust-srt
-RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+RUN bash /usr/local/lib/apt-install.sh \
     srt-tools \
     && rm -rf /var/lib/apt/lists/*

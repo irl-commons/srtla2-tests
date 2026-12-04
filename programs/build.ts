@@ -12,7 +12,7 @@ import { checkCurrentWorkflow } from './check-workflow.ts';
 import type { Program } from './build-in-container.ts';
 
 const ROOT = import.meta.dirname;
-const IMAGE_INPUTS = ['Dockerfile', 'ubuntu.sources'];
+const IMAGE_INPUTS = ['Dockerfile', 'ubuntu.sources', 'apt-install.sh'];
 const BUILD_INPUTS = [
   ...IMAGE_INPUTS, '.node-version', 'common.sh', 'build.ts', 'build-in-container.ts', 'launch.ts', 'check-workflow.ts',
 ];
