@@ -33,7 +33,7 @@ jobs:
   conformance:
     needs: plan
     runs-on: ubuntu-24.04
-    timeout-minutes: 80
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
