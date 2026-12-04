@@ -17,6 +17,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
+      gst_cache_key: ${{ steps.plan.outputs.gst_cache_key }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -26,12 +27,43 @@ jobs:
           node-version-file: .node-version
           package-manager-cache: false
       - id: plan
+        env:
+          GST_CACHE_KEY: gst-linux-amd64-v1-${{ hashFiles('programs/Dockerfile', 'programs/ubuntu.sources', 'programs/apt-install.sh', 'programs/build.ts') }}
         run: |
           matrix=$(node scripts/ci-plan.ts programs)
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "gst_cache_key=$GST_CACHE_KEY" >> "$GITHUB_OUTPUT"
+
+  gst-image:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    steps:
+      - id: cached
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/srtla-gst-image.tar
+          key: ${{ needs.plan.outputs.gst_cache_key }}
+          lookup-only: true
+      - if: steps.cached.outputs.cache-hit != 'true'
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - if: steps.cached.outputs.cache-hit != 'true'
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - if: steps.cached.outputs.cache-hit != 'true'
+        run: node programs/build.ts --save-gstreamer-image "$RUNNER_TEMP/srtla-gst-image.tar"
+      - if: steps.cached.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/srtla-gst-image.tar
+          key: ${{ needs.plan.outputs.gst_cache_key }}
 
   conformance:
-    needs: plan
+    needs: [plan, gst-image]
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
@@ -51,6 +83,14 @@ jobs:
         with:
           node-version-file: .node-version
           package-manager-cache: false
+      - if: matrix.image == 'gst'
+        id: gst-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/srtla-gst-image.tar
+          key: ${{ needs.plan.outputs.gst_cache_key }}
+      - if: steps.gst-cache.outputs.cache-hit == 'true'
+        run: docker image load --input "$RUNNER_TEMP/srtla-gst-image.tar"
       - name: Build and test the pinned programs
         id: run
         env:

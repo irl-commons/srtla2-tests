@@ -6,6 +6,7 @@ import type { Role } from '../src/wire.ts';
 export interface BuildGroup {
   shard: number;
   programs: string[];
+  image?: 'gst';
 }
 export interface Declaration {
   id: string;
@@ -51,9 +52,9 @@ export async function plan(root: string, shardCount = 5): Promise<BuildGroup[]> 
     next.programs.push(program.id);
     next.weight += total(program);
   }
-  const groups = shards.map(({ shard, programs }) => ({ shard, programs }));
+  const groups: BuildGroup[] = shards.map(({ shard, programs }) => ({ shard, programs }));
   if (isolateGstreamer) {
-    groups.push({ shard: groups.length + 1, programs: gstreamer.map((program) => program.id).sort() });
+    groups.push({ shard: groups.length + 1, programs: gstreamer.map((program) => program.id).sort(), image: 'gst' });
   }
   return groups;
 }

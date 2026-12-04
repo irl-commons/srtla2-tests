@@ -43,7 +43,7 @@ test('the weekly plan gives the GStreamer build a dedicated shard', async () => 
   const root = fileURLToPath(new URL('../programs/', import.meta.url));
   const shards = await plan(root);
   assert.equal(shards.length, 5);
-  assert.deepEqual(shards[4], { shard: 5, programs: ['ARV-Live_gst-plugin-srtla'] });
+  assert.deepEqual(shards[4], { shard: 5, programs: ['ARV-Live_gst-plugin-srtla'], image: 'gst' });
   const programs = shards.flatMap((shard) => shard.programs).sort();
   assert.deepEqual(programs, (await plan(root, 1))[0].programs.toSorted());
   assert.ok(programs.includes('rainmanjam_polyemesis'));

@@ -43,9 +43,13 @@ function digest(files: string[]): string {
   return hash.digest('hex');
 }
 
-function prepareImage(target: string, cold: boolean): string {
+function imageTag(target: string): string {
   const key = digest(IMAGE_INPUTS.map(file => join(ROOT, file)));
-  const tag = `srtla-programs:${target}-${key.slice(0, 24)}`;
+  return `srtla-programs:${target}-${key.slice(0, 24)}`;
+}
+
+function prepareImage(target: string, cold: boolean): string {
+  const tag = imageTag(target);
   const inspect = ['image', 'inspect', '--format', '{{.Id}}', tag];
   if (!cold) {
     try {
@@ -169,11 +173,20 @@ function main() {
       timeout: { type: 'string', default: '900' },
       key: { type: 'boolean' },
       'cold-images': { type: 'boolean' },
+      'save-gstreamer-image': { type: 'string' },
       help: { type: 'boolean', short: 'h' },
     },
   });
   if (values.help) {
     console.log('Usage: node build.ts <all|program...> [--out DIR] [--jobs N] [--timeout SECONDS] [--key] [--cold-images]');
+    console.log('       node build.ts --save-gstreamer-image TAR [--cold-images]');
+    return;
+  }
+  const archive = values['save-gstreamer-image'];
+  if (archive !== undefined) {
+    if (!archive || positionals.length || values.key) throw new Error('Provide an image archive path without program names or --key.');
+    prepareImage('gst', values['cold-images'] ?? false);
+    execFileSync('docker', ['image', 'save', '--output', resolve(archive), imageTag('gst')], { stdio: 'inherit' });
     return;
   }
   const recipes = readdirSync(ROOT)
