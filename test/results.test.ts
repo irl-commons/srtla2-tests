@@ -51,6 +51,12 @@ test('results identify the requirements file by its SHA-256 digest', async () =>
   );
 });
 
+test('result validation requires the trial date to be a string', () => {
+  const identity = testsIdentity('https://github.com/example/tests', 'a'.repeat(40));
+  const [row] = rowsFor(profile, [trial('pass', ['REG-02'], ['passed', 'passed', 'passed'])], date);
+  assert.throws(() => formatResults(identity, [{ ...row, date: [date] as unknown as string }]), /Invalid.*result row/);
+});
+
 test('results serialize the fixed schema in stable order with a sha256sum sidecar', async () => {
   const identity = testsIdentity('https://github.com/example/tests', 'a'.repeat(40));
   const folder = await mkdtemp(join(tmpdir(), 'srtla-results-'));

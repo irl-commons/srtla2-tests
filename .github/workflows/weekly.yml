@@ -60,6 +60,7 @@ jobs:
     if: needs.plan.outputs.needs_gst == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 100
+    continue-on-error: true
     steps:
       - id: cached
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -86,7 +87,7 @@ jobs:
 
   conformance:
     needs: [plan, gst-image]
-    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.has_work == 'true' && (needs.gst-image.result == 'success' || needs.gst-image.result == 'skipped') }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.has_work == 'true' }}
     name: Conformance shard ${{ matrix.shard }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -94,11 +95,11 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     outputs:
-      shard_1: ${{ steps.run.outputs.shard_1 }}
-      shard_2: ${{ steps.run.outputs.shard_2 }}
-      shard_3: ${{ steps.run.outputs.shard_3 }}
-      shard_4: ${{ steps.run.outputs.shard_4 }}
-      shard_5: ${{ steps.run.outputs.shard_5 }}
+      shard_1: ${{ matrix.shard == 1 && steps.result.outputs.payload || '' }}
+      shard_2: ${{ matrix.shard == 2 && steps.result.outputs.payload || '' }}
+      shard_3: ${{ matrix.shard == 3 && steps.result.outputs.payload || '' }}
+      shard_4: ${{ matrix.shard == 4 && steps.result.outputs.payload || '' }}
+      shard_5: ${{ matrix.shard == 5 && steps.result.outputs.payload || '' }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -109,28 +110,43 @@ jobs:
           package-manager-cache: false
       - if: matrix.image == 'gst'
         id: gst-cache
+        continue-on-error: true
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ runner.temp }}/srtla-gst-image.tar
           key: ${{ needs.plan.outputs.gst_cache_key }}
-      - if: steps.gst-cache.outputs.cache-hit == 'true'
+      - if: steps.gst-cache.outcome == 'success' && steps.gst-cache.outputs.cache-hit == 'true'
+        id: gst-load
+        continue-on-error: true
         run: docker image load --input "$RUNNER_TEMP/srtla-gst-image.tar"
       - name: Build and test the pinned programs
-        id: run
         env:
           SHARD_PROGRAMS: ${{ toJSON(matrix.programs) }}
           SHARD_ID: ${{ matrix.shard }}
+          CACHE_LOAD_OUTCOME: ${{ steps.gst-load.outcome }}
         run: |
           set -euo pipefail
           node -e 'console.log(JSON.parse(process.env.SHARD_PROGRAMS).join("\n"))' > "$RUNNER_TEMP/program-ids"
           mapfile -t ids < "$RUNNER_TEMP/program-ids"
           build="$RUNNER_TEMP/program-builds-$SHARD_ID"
-          node programs/build.ts "${ids[@]}" --out "$build"
-          node scripts/ci-run.ts "$build/index.json" "$RUNNER_TEMP/conformance-shard" "${ids[@]}"
+          image_flags=()
+          if [[ "$CACHE_LOAD_OUTCOME" == failure ]]; then
+            image_flags+=(--cold-images)
+          fi
+          unset GITHUB_OUTPUT
+          stop_token=$(node -p 'require("node:crypto").randomUUID()')
+          trap 'printf "\n::%s::\n" "$stop_token"' EXIT
+          printf '::stop-commands::%s\n' "$stop_token"
+          node programs/build.ts "${ids[@]}" --out "$build" "${image_flags[@]}" 2>&1
+          node scripts/ci-run.ts "$build/index.json" "$RUNNER_TEMP/conformance-shard" "${ids[@]}" 2>&1
+      - name: Export the verified shard
+        id: result
+        run: |
+          set -euo pipefail
           result="$RUNNER_TEMP/conformance-shard/shard.json"
           digest=$(cut -d' ' -f1 "$result.sha256")
           encoded=$(base64 -w0 "$result")
-          printf 'shard_%s=%s:%s\n' "$SHARD_ID" "$digest" "$encoded" >> "$GITHUB_OUTPUT"
+          printf 'payload=%s:%s\n' "$digest" "$encoded" >> "$GITHUB_OUTPUT"
 
   results:
     needs: [plan, conformance]
@@ -159,10 +175,8 @@ jobs:
           SHARD_5: ${{ needs.conformance.outputs.shard_5 }}
         run: |
           set -euo pipefail
-          SUCCESSFUL_JOBS=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
-            --jq '[.jobs[] | select(.conclusion == "success") | .name]')
-          export SUCCESSFUL_JOBS
-          node scripts/ci-merge.ts --weekly results.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=100" --paginate --slurp \
+            | node scripts/ci-merge.ts --weekly results.json
       - run: sha256sum --check results.json.sha256 reuse.json.sha256
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:

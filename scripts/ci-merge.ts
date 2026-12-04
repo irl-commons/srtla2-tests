@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { appendFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
@@ -45,6 +46,28 @@ interface WeeklyInputs {
   packed: Record<string, string | undefined>;
 }
 
+interface WorkflowJob {
+  id: number;
+  name: string;
+  run_attempt: number;
+  conclusion: string | null;
+}
+
+export function successfulShardJobs(pages: { jobs: WorkflowJob[] }[]): string[] {
+  const latest = new Map<string, WorkflowJob>();
+  for (const { jobs } of pages) {
+    for (const job of jobs) {
+      if (!/^Conformance shard [1-9]\d*$/.test(job.name)) continue;
+      const previous = latest.get(job.name);
+      if (
+        !previous || job.run_attempt > previous.run_attempt ||
+        (job.run_attempt === previous.run_attempt && job.id > previous.id)
+      ) latest.set(job.name, job);
+    }
+  }
+  return [...latest.values()].filter((job) => job.conclusion === 'success').map((job) => job.name).sort();
+}
+
 export async function mergeWeekly(packageRoot: string, output: string, input: WeeklyInputs): Promise<string[]> {
   const { identity, reused, successfulJobs, packed } = input;
   const groups = await plan(packageRoot);
@@ -74,9 +97,9 @@ if (import.meta.main) {
   const [shardRoot, output] = process.argv.slice(2);
   if (!shardRoot || !output) throw new Error('Expected shard directory or --weekly and results file');
   if (shardRoot === '--weekly') {
-    if (!process.env.REUSED || !process.env.SUCCESSFUL_JOBS) throw new Error('Missing weekly plan or job conclusions');
+    if (!process.env.REUSED) throw new Error('Missing weekly plan');
     const reused = JSON.parse(gunzipSync(Buffer.from(process.env.REUSED, 'base64')).toString('utf8'));
-    const successfulJobs = JSON.parse(process.env.SUCCESSFUL_JOBS);
+    const successfulJobs = successfulShardJobs(JSON.parse(readFileSync(0, 'utf8')));
     const identity = testsIdentity(`https://github.com/${process.env.GITHUB_REPOSITORY}`, process.env.GITHUB_SHA ?? '');
     const notRun = await mergeWeekly('programs', output, { identity, reused, successfulJobs, packed: process.env });
     if (notRun.length && process.env.GITHUB_STEP_SUMMARY) {

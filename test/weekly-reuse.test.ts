@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { mergeWeekly } from '../scripts/ci-merge.ts';
+import { mergeWeekly, successfulShardJobs } from '../scripts/ci-merge.ts';
 import { declaration, plan } from '../scripts/ci-plan.ts';
 import { importRows, readChecked, remainingGroups, reuseKeys } from '../scripts/ci-reuse.ts';
 import { testsIdentity } from '../src/results.ts';
@@ -45,6 +45,18 @@ function pack(program: keyof typeof pins, identity: typeof first, date: string) 
   });
   return `${sha256(text)}:${Buffer.from(text).toString('base64')}`;
 }
+
+test('selective reruns keep carried successes and use the newest conclusion for rerun shards', () => {
+  const job = (shard: number, run_attempt: number, id: number, conclusion: string | null) => ({
+    name: `Conformance shard ${shard}`, run_attempt, id, conclusion,
+  });
+  const pages = [
+    { jobs: [job(2, 2, 20, 'failure'), job(3, 1, 13, 'success'), job(4, 2, 21, 'success')] },
+    { jobs: [job(1, 1, 11, 'success'), job(2, 1, 12, 'success'), job(3, 2, 22, 'cancelled')] },
+    { jobs: [job(4, 1, 14, 'failure'), job(5, 1, 15, 'success'), job(5, 2, 23, null)] },
+  ];
+  assert.deepEqual(successfulShardJobs(pages), ['Conformance shard 1', 'Conformance shard 4']);
+});
 
 test('a partial result keeps verified shards and a later run combines retained and fresh rows', async () => {
   const root = await mkdtemp(join(tmpdir(), 'srtla-reuse-'));

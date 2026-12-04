@@ -101,6 +101,7 @@ export function formatResults(identity: TestsIdentity, rows: ResultRow[]): strin
         !requirements.has(rule) ||
         !['pass', 'fail', 'inconclusive'].includes(verdict) ||
         count !== runs ||
+        typeof date !== 'string' ||
         !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
         keys.has(key(row))
       ) {
