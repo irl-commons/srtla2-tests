@@ -1,60 +1,88 @@
-import { readFile } from 'node:fs/promises';
+import { appendFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { checkCoverage, checkRuleRows } from '../src/coverage.ts';
+import { gunzipSync } from 'node:zlib';
+import { checkCoverage } from '../src/coverage.ts';
 import type { ProfileCoverage } from '../src/coverage.ts';
-import { writeResults } from '../src/results.ts';
-import type { Results } from '../src/results.ts';
+import { testsIdentity, writeResults } from '../src/results.ts';
+import type { ResultRow, Results, TestsIdentity } from '../src/results.ts';
 import { sha256 } from '../src/spec.ts';
 import { declaration, plan } from './ci-plan.ts';
+import { readChecked, remainingGroups, verifyProgramRows, writeWeeklyResults } from './ci-reuse.ts';
 
-export async function mergeShards(packageRoot: string, shardRoot: string, output: string): Promise<void> {
-  const expected = await plan(packageRoot);
-  const shards = [];
-  for (const { shard, programs } of expected) {
-    const path = join(shardRoot, `shard-${shard}`, 'shard.json');
-    const data = await readFile(path);
-    const digest = (await readFile(path + '.sha256', 'utf8')).split(/\s/)[0];
-    if (sha256(data) !== digest) throw new Error(`Results shard ${shard} digest mismatch`);
-    const pack: { result: Results; coverage: ProfileCoverage[] } = JSON.parse(data.toString('utf8'));
-    const roles = (await Promise.all(programs.map((id) => declaration(packageRoot, id)))).flatMap(
-      (program) => program.roles.map((role) => ({ program: program.id, role })),
-    );
-    checkCoverage(roles, pack.coverage);
-    for (const profile of roles) {
-      const start = JSON.parse(
-        await readFile(join(packageRoot, profile.program, `start.${profile.role}.json`), 'utf8'),
-      );
-      checkRuleRows(profile, start, pack.result.results);
-    }
-    if (
-      pack.result.results.some(
-        (row) => !roles.some((role) => role.program === row.program && role.role === row.role),
-      )
-    ) {
-      throw new Error(`Unexpected result rows in shard ${shard}`);
-    }
-    shards.push(pack.result);
-  }
-  const identity = shards[0].tests;
-  if (
-    shards.some(
-      ({ tests }) =>
-        tests.repository !== identity.repository ||
-        tests.commit !== identity.commit ||
-        tests.spec !== identity.spec,
-    )
-  ) {
+async function verifyShard(
+  packageRoot: string, programs: string[], text: string, expected?: TestsIdentity,
+): Promise<Results> {
+  const pack: { result: Results; coverage: ProfileCoverage[] } = JSON.parse(text);
+  const { tests, results } = pack.result;
+  if (expected && (tests.repository !== expected.repository || tests.commit !== expected.commit || tests.spec !== expected.spec)) {
     throw new Error('Results refer to different test identities');
   }
-  await writeResults(
-    output,
-    identity,
-    shards.flatMap((shard) => shard.results),
-  );
+  const declarations = await Promise.all(programs.map((id) => declaration(packageRoot, id)));
+  const roles = declarations.flatMap((program) => program.roles.map((role) => ({ program: program.id, role })));
+  checkCoverage(roles, pack.coverage);
+  await verifyProgramRows(packageRoot, declarations, results, tests);
+  return pack.result;
+}
+
+export async function mergeShards(packageRoot: string, shardRoot: string, output: string): Promise<void> {
+  const shards = await plan(packageRoot);
+  const rows: ResultRow[] = [];
+  let identity: TestsIdentity | undefined;
+  for (const { shard, programs } of shards) {
+    const { text } = await readChecked(join(shardRoot, `shard-${shard}`, 'shard.json'));
+    const verified = await verifyShard(packageRoot, programs, text, identity);
+    identity = verified.tests;
+    rows.push(...verified.results);
+  }
+  if (!identity) throw new Error('Expected at least one result shard');
+  await writeResults(output, identity, rows);
+}
+
+interface WeeklyInputs {
+  identity: TestsIdentity;
+  reused: ResultRow[];
+  successfulJobs: string[];
+  packed: Record<string, string | undefined>;
+}
+
+export async function mergeWeekly(packageRoot: string, output: string, input: WeeklyInputs): Promise<string[]> {
+  const { identity, reused, successfulJobs, packed } = input;
+  const groups = await plan(packageRoot);
+  const programs = await Promise.all(groups.flatMap((group) => group.programs.map((id) => declaration(packageRoot, id))));
+  const reusedPrograms = new Set(reused.map((row) => row.program));
+  await verifyProgramRows(packageRoot, programs.filter(({ id }) => reusedPrograms.has(id)), reused, identity);
+  const rows = [...reused];
+  for (const { shard, programs: group } of remainingGroups(groups, reused)) {
+    if (!successfulJobs.includes(`Conformance shard ${shard}`)) continue;
+    try {
+      const match = /^([a-f0-9]{64}):([A-Za-z0-9+/]+={0,2})$/.exec(packed[`SHARD_${shard}`] ?? '');
+      if (!match) throw new Error('Missing or malformed shard output');
+      const [, digest, encoded] = match;
+      const data = Buffer.from(encoded, 'base64');
+      if (sha256(data) !== digest) throw new Error('Shard digest mismatch');
+      const verified = await verifyShard(packageRoot, group, data.toString('utf8'), identity);
+      rows.push(...verified.results);
+    } catch {
+      // Report only the shard ID. The invalid input could contain arbitrary text.
+      console.warn(`::warning::Could not verify conformance shard ${shard}`);
+    }
+  }
+  return writeWeeklyResults(packageRoot, programs, output, identity, rows);
 }
 
 if (import.meta.main) {
   const [shardRoot, output] = process.argv.slice(2);
-  if (!shardRoot || !output) throw new Error('Expected shard directory and results file');
-  await mergeShards('programs', shardRoot, output);
+  if (!shardRoot || !output) throw new Error('Expected shard directory or --weekly and results file');
+  if (shardRoot === '--weekly') {
+    if (!process.env.REUSED || !process.env.SUCCESSFUL_JOBS) throw new Error('Missing weekly plan or job conclusions');
+    const reused = JSON.parse(gunzipSync(Buffer.from(process.env.REUSED, 'base64')).toString('utf8'));
+    const successfulJobs = JSON.parse(process.env.SUCCESSFUL_JOBS);
+    const identity = testsIdentity(`https://github.com/${process.env.GITHUB_REPOSITORY}`, process.env.GITHUB_SHA ?? '');
+    const notRun = await mergeWeekly('programs', output, { identity, reused, successfulJobs, packed: process.env });
+    if (notRun.length && process.env.GITHUB_STEP_SUMMARY) {
+      await appendFile(process.env.GITHUB_STEP_SUMMARY, `Programs without verified results: ${notRun.join(', ')}\n`);
+    }
+  } else {
+    await mergeShards('programs', shardRoot, output);
+  }
 }

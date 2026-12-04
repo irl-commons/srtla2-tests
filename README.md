@@ -35,7 +35,7 @@ To export a full run, add `--repository https://github.com/OWNER/REPOSITORY --ou
 
 The result file contains one sorted row per program, role, and rule. Each row uses three trials per case. A case passes if all trials pass and fails if all fail. If the trials of a case disagree, or the evidence that the setup worked is missing, the case is inconclusive. A rule fails if any applicable verdict case fails, passes if every applicable verdict case passes, and is inconclusive otherwise. Each applicable formatting pair contributes one verdict. If trials within either arm disagree, the pair is inconclusive. If a failure concerns only one rule, the other rules in that case are inconclusive.
 
-A missing row means the rule had no applicable verdict case in the run. The file omits observations, trace bytes, receipts, and diagnostic text.
+A missing row means the rule had no applicable verdict or its program has no verified result. The weekly artifact lists those programs under `not_run` in `reuse.json`. The result file omits observations, trace bytes, receipts, and diagnostic text.
 
 ## Coverage limits
 
@@ -53,6 +53,8 @@ The program package in `programs/` supplies the build entry point, start profile
 
 The workflow runs each built program in its runtime image in an isolated Docker container with only loopback networking, read-only mounts, and a separate unprivileged UID for the program.
 
-The host runner receives the verified result rows over stdout and writes the result file outside the program container. The shard jobs pass checksum-protected result rows to the final job, which uploads the merged result file and its checksum. See [GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#administrative-privileges) and [Docker's isolated network](https://docs.docker.com/engine/network/drivers/none/).
+The host runner receives the verified result rows over stdout and writes the result file outside the program container. The final job uploads the verified rows and their checksum even if a shard does not finish. The run stays unsuccessful while any program lacks a verified result. See [GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#administrative-privileges) and [Docker's isolated network](https://docs.docker.com/engine/network/drivers/none/).
+
+Start the weekly workflow by hand with `reuse_run_id` to keep matching rows from an earlier weekly artifact containing `reuse.json`. The reuse key hashes the program's pinned commit, the specification digest, and the runner, test cases, runtime image and program recipe files. Workflow and shard layout edits leave this key stable. Reused rows keep their original trial dates.
 
 Allow more than 80 minutes for a weekly run on five hosted Linux runners. Each shard runs at most two profiles at once. Trials with an event-loop delay over 50 ms are inconclusive.

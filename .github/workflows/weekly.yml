@@ -3,6 +3,11 @@ on:
   schedule:
     - cron: '17 4 * * 2'
   workflow_dispatch:
+    inputs:
+      reuse_run_id:
+        description: Earlier weekly run whose verified program results can be reused
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -15,8 +20,14 @@ jobs:
   plan:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
+      has_work: ${{ steps.plan.outputs.has_work }}
+      needs_gst: ${{ steps.plan.outputs.needs_gst }}
+      reused: ${{ steps.plan.outputs.reused }}
       gst_cache_key: ${{ steps.plan.outputs.gst_cache_key }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -26,16 +37,27 @@ jobs:
         with:
           node-version-file: .node-version
           package-manager-cache: false
+      - if: inputs.reuse_run_id != ''
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REUSE_RUN_ID: ${{ inputs.reuse_run_id }}
+        run: node scripts/ci-reuse-source.ts "$REUSE_RUN_ID" "$RUNNER_TEMP/reused-results"
       - id: plan
         env:
           GST_CACHE_KEY: gst-linux-amd64-v1-${{ hashFiles('programs/Dockerfile', 'programs/ubuntu.sources', 'programs/apt-install.sh', 'programs/build.ts') }}
+          SOURCE_COMMIT: ${{ steps.source.outputs.source_commit }}
         run: |
-          matrix=$(node scripts/ci-plan.ts programs)
-          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          if [[ -n "$SOURCE_COMMIT" ]]; then
+            node scripts/ci-reuse.ts programs "$RUNNER_TEMP/reused-results" "$SOURCE_COMMIT" >> "$GITHUB_OUTPUT"
+          else
+            node scripts/ci-reuse.ts programs >> "$GITHUB_OUTPUT"
+          fi
           echo "gst_cache_key=$GST_CACHE_KEY" >> "$GITHUB_OUTPUT"
 
   gst-image:
     needs: plan
+    if: needs.plan.outputs.needs_gst == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 100
     steps:
@@ -64,6 +86,8 @@ jobs:
 
   conformance:
     needs: [plan, gst-image]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.has_work == 'true' && (needs.gst-image.result == 'success' || needs.gst-image.result == 'skipped') }}
+    name: Conformance shard ${{ matrix.shard }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
@@ -110,8 +134,12 @@ jobs:
 
   results:
     needs: [plan, conformance]
+    if: ${{ always() && needs.plan.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -122,7 +150,8 @@ jobs:
           package-manager-cache: false
       - name: Merge the verified result files
         env:
-          MATRIX: ${{ needs.plan.outputs.matrix }}
+          GH_TOKEN: ${{ github.token }}
+          REUSED: ${{ needs.plan.outputs.reused }}
           SHARD_1: ${{ needs.conformance.outputs.shard_1 }}
           SHARD_2: ${{ needs.conformance.outputs.shard_2 }}
           SHARD_3: ${{ needs.conformance.outputs.shard_3 }}
@@ -130,24 +159,20 @@ jobs:
           SHARD_5: ${{ needs.conformance.outputs.shard_5 }}
         run: |
           set -euo pipefail
-          node -e 'console.log(JSON.parse(process.env.MATRIX).include.map(group => group.shard).join("\n"))' > "$RUNNER_TEMP/shard-ids"
-          mapfile -t ids < "$RUNNER_TEMP/shard-ids"
-          for id in "${ids[@]}"; do
-            var="SHARD_$id"
-            packed="${!var}"
-            test -n "$packed"
-            path="$RUNNER_TEMP/shard-$id/shard.json"
-            mkdir -p "$(dirname "$path")"
-            printf '%s' "${packed#*:}" | base64 --decode > "$path"
-            printf '%s  shard.json\n' "${packed%%:*}" > "$path.sha256"
-          done
-          node scripts/ci-merge.ts "$RUNNER_TEMP" results.json
-      - run: sha256sum --check results.json.sha256
+          SUCCESSFUL_JOBS=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
+            --jq '[.jobs[] | select(.conclusion == "success") | .name]')
+          export SUCCESSFUL_JOBS
+          node scripts/ci-merge.ts --weekly results.json
+      - run: sha256sum --check results.json.sha256 reuse.json.sha256
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: conformance-results
+          name: ${{ github.run_attempt == 1 && 'conformance-results' || format('conformance-results-{0}', github.run_attempt) }}
           path: |
             results.json
             results.json.sha256
+            reuse.json
+            reuse.json.sha256
           if-no-files-found: error
           retention-days: 28
+      - name: Require a complete result for a successful run
+        run: jq -e '.not_run == []' reuse.json >/dev/null

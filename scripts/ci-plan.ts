@@ -1,29 +1,16 @@
-import { readFile, readdir } from 'node:fs/promises';
+import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { checkIdentity, idPattern } from '../src/profile.ts';
-import type { Role } from '../src/wire.ts';
+import { idPattern } from '../src/profile.ts';
+import { declaration } from './ci-runtime.ts';
+import type { Declaration } from './ci-runtime.ts';
+
+export { declaration } from './ci-runtime.ts';
+export type { Declaration } from './ci-runtime.ts';
 
 export interface BuildGroup {
   shard: number;
   programs: string[];
   image?: 'gst';
-}
-export interface Declaration {
-  id: string;
-  commit: string;
-  roles: Role[];
-  usesGstreamerImage: boolean;
-}
-
-export async function declaration(root: string, id: string): Promise<Declaration> {
-  if (!idPattern.test(id)) throw new Error('Invalid program ID');
-  const program = JSON.parse(await readFile(join(root, id, 'program.json'), 'utf8'));
-  const roles = Object.keys(program.profiles ?? {}) as Role[];
-  if (roles.length === 0 || roles.some((role) => role !== 'sender' && role !== 'receiver')) {
-    throw new Error(`Invalid program role in ${id}`);
-  }
-  for (const role of roles) checkIdentity(id, role, program.commit);
-  return { id, commit: program.commit, roles, usesGstreamerImage: program.image_target === 'gst' };
 }
 
 export async function plan(root: string, shardCount = 5): Promise<BuildGroup[]> {
@@ -34,10 +21,10 @@ export async function plan(root: string, shardCount = 5): Promise<BuildGroup[]> 
     if (files.includes('program.json')) programs.push(await declaration(root, candidate.name));
   }
   if (!programs.length) throw new Error('No pinned program profiles found');
-  const gstreamer = programs.filter((program) => program.usesGstreamerImage);
+  const gstreamer = programs.filter((program) => program.imageTarget === 'gst');
   // A cold GStreamer image build can take longer than the trials in a regular shard.
   const isolateGstreamer = shardCount > 1 && gstreamer.length > 0 && gstreamer.length < programs.length;
-  const regular = isolateGstreamer ? programs.filter((program) => !program.usesGstreamerImage) : programs;
+  const regular = isolateGstreamer ? programs.filter((program) => program.imageTarget !== 'gst') : programs;
   const regularShards = Math.min(shardCount - Number(isolateGstreamer), regular.length);
   const total = (program: Declaration): number =>
     program.roles.reduce((minutes, role) => minutes + (role === 'sender' ? 34 : 21), 0);

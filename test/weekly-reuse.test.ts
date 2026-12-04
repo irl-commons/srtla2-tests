@@ -1,0 +1,137 @@
+import assert from 'node:assert/strict';
+import { appendFile, cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { mergeWeekly } from '../scripts/ci-merge.ts';
+import { declaration, plan } from '../scripts/ci-plan.ts';
+import { importRows, readChecked, remainingGroups, reuseKeys } from '../scripts/ci-reuse.ts';
+import { testsIdentity } from '../src/results.ts';
+import type { ResultRow } from '../src/results.ts';
+import { sha256 } from '../src/spec.ts';
+import { suite } from '../src/suite.ts';
+
+const repositoryRoot = fileURLToPath(new URL('../', import.meta.url));
+const repository = 'https://github.com/example/tests';
+const first = testsIdentity(repository, 'a'.repeat(40));
+const second = testsIdentity(repository, 'b'.repeat(40));
+const pins = {
+  BELABOX_srtla: '37862da3d0c13b46956efd3f88877053293d97d6',
+  OpenIRL_srtla: '2b19d400d88f2a35ad225d2ea048c04335e69803',
+  'e04_go-srtla': '8a3b55ba562891ddc6d272cb015e136035bbffc8',
+};
+const cases = suite.filter((item) => item.role === 'receiver');
+const coverage = Object.fromEntries(cases.map(({ name }) => [name, 3]));
+const rules = [...new Set(cases.filter((item) => !item.observe).flatMap((item) => item.rules))];
+
+async function fixtures(root: string) {
+  const packageRoot = join(root, 'programs');
+  for (const [id, commit] of Object.entries(pins)) {
+    const dir = join(packageRoot, id);
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, 'program.json'), JSON.stringify({ commit, profiles: { receiver: {} } }));
+    await writeFile(join(dir, 'start.receiver.json'), '{}');
+  }
+  return packageRoot;
+}
+
+function pack(program: keyof typeof pins, identity: typeof first, date: string) {
+  const rows: ResultRow[] = rules.map((rule) => ({
+    program, role: 'receiver', commit: pins[program], rule, verdict: 'pass', runs: 3, date,
+  }));
+  const text = JSON.stringify({
+    result: { tests: identity, results: rows }, coverage: [{ program, role: 'receiver', cases: coverage }],
+  });
+  return `${sha256(text)}:${Buffer.from(text).toString('base64')}`;
+}
+
+test('a partial result keeps verified shards and a later run combines retained and fresh rows', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'srtla-reuse-'));
+  try {
+    const packageRoot = await fixtures(root);
+    const groups = await plan(packageRoot);
+    const programs = await Promise.all(Object.keys(pins).map((id) => declaration(packageRoot, id)));
+    const [passing, failed, corrupt] = groups;
+    const shard = (group: typeof passing) => `Conformance shard ${group.shard}`;
+    const key = (group: typeof passing) => `SHARD_${group.shard}`;
+    const source = join(root, 'source');
+    await mkdir(source);
+    const originalDate = '2026-12-04';
+    const nextDate = '2026-12-05';
+    const missing = await mergeWeekly(packageRoot, join(source, 'results.json'), {
+      identity: first, reused: [], successfulJobs: [shard(passing), shard(corrupt)],
+      packed: {
+        [key(passing)]: pack(passing.programs[0] as keyof typeof pins, first, originalDate),
+        [key(failed)]: pack(failed.programs[0] as keyof typeof pins, first, originalDate),
+        [key(corrupt)]: '0'.repeat(64) + ':e30=',
+      },
+    });
+    assert.deepEqual(missing, [...failed.programs, ...corrupt.programs].sort());
+    const metadata = JSON.parse((await readChecked(join(source, 'reuse.json'))).text);
+    assert.deepEqual(metadata.not_run, missing);
+    assert.deepEqual(Object.keys(metadata.reuse_keys), passing.programs);
+    const file = await readChecked(join(source, 'results.json'));
+    assert.equal(metadata.results_sha256, file.digest);
+    assert.deepEqual(Object.keys(JSON.parse(file.text)), ['tests', 'results']);
+
+    const reused = await importRows(packageRoot, programs, source, repository, first.commit);
+    assert.ok(reused.length > 0);
+    assert.ok(reused.every((row) => row.program === passing.programs[0] && row.date === originalDate));
+    assert.deepEqual(remainingGroups(groups, reused), [failed, corrupt]);
+
+    const target = join(root, 'target');
+    await mkdir(target);
+    assert.deepEqual(await mergeWeekly(packageRoot, join(target, 'results.json'), {
+      identity: second, reused, successfulJobs: [shard(failed), shard(corrupt)],
+      packed: {
+        [key(failed)]: pack(failed.programs[0] as keyof typeof pins, second, nextDate),
+        [key(corrupt)]: pack(corrupt.programs[0] as keyof typeof pins, second, nextDate),
+      },
+    }), []);
+    const complete = await importRows(packageRoot, programs, target, repository, second.commit);
+    assert.equal(complete.length, Object.keys(pins).length * rules.length);
+    assert.deepEqual(remainingGroups(groups, complete), []);
+    assert.ok(complete.every((row) => row.date === (row.program === passing.programs[0] ? originalDate : nextDate)));
+
+    await assert.rejects(importRows(packageRoot, programs, source, repository, second.commit), /Invalid source/);
+    await appendFile(join(source, 'results.json'), '\n');
+    await assert.rejects(importRows(packageRoot, programs, source, repository, first.commit), /Checksum mismatch/);
+  } finally {
+    await rm(root, { force: true, recursive: true });
+  }
+});
+
+test('reuse keys follow runtime and recipe inputs but ignore workflow and sharding edits', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'srtla-reuse-key-'));
+  try {
+    const packageRoot = await fixtures(root);
+    const programs = await Promise.all(Object.keys(pins).map((id) => declaration(packageRoot, id)));
+    const runner = join(root, 'runner');
+    await mkdir(runner);
+    for (const dir of ['.github', 'src', 'scripts', 'programs']) {
+      await cp(join(repositoryRoot, dir), join(runner, dir), { recursive: true });
+    }
+    await cp(join(repositoryRoot, '.node-version'), join(runner, '.node-version'));
+    const initial = await reuseKeys(packageRoot, programs, runner);
+    for (const path of ['.github/workflows/weekly.yml', 'scripts/ci-plan.ts', 'scripts/ci-run.ts']) {
+      await appendFile(join(runner, path), '\n');
+    }
+    assert.deepEqual(await reuseKeys(packageRoot, programs, runner), initial);
+    const changed = programs[0];
+    await appendFile(join(packageRoot, changed.id, 'start.receiver.json'), '\n');
+    const recipeChange = await reuseKeys(packageRoot, programs, runner);
+    assert.notEqual(recipeChange.get(changed.id), initial.get(changed.id));
+    assert.ok(programs.slice(1).every(({ id }) => recipeChange.get(id) === initial.get(id)));
+    for (const path of ['src/suite.ts', 'scripts/ci-runtime.ts', 'programs/ubuntu.sources']) {
+      const file = join(runner, path);
+      const original = await readFile(file);
+      await appendFile(file, '\n');
+      const changedKeys = await reuseKeys(packageRoot, programs, runner);
+      assert.ok(programs.every(({ id }) => changedKeys.get(id) !== recipeChange.get(id)));
+      await writeFile(file, original);
+    }
+  } finally {
+    await rm(root, { force: true, recursive: true });
+  }
+});
