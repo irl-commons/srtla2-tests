@@ -1,5 +1,5 @@
 import type { Case, Script } from '../oracle.ts';
-import { require } from '../oracle.ts';
+import { NotTestable, require } from '../oracle.ts';
 import type { Packet, Vectors } from '../wire.ts';
 import {
   LINK_ACK,
@@ -23,7 +23,6 @@ import {
   firstMatch,
   format,
   has,
-  intersection,
   iterable,
   length,
   max,
@@ -32,7 +31,6 @@ import {
   reversed,
   round,
   subtract,
-  toSet,
   truth,
 } from '../operations.ts';
 import {
@@ -55,18 +53,16 @@ const TIMING_MARGIN = 0.05;
 const CONTROL = 0.3;
 const LIMIT_2 = 10;
 const AGE = 3.6;
-const METHOD = 37376;
-const METHOD_NAME = 'reg1';
-const REG1_ONLY = true;
 const MEMBERSHIP_WINDOW = 0.85;
+const REGISTRATION_DATA_WINDOW = 1.25;
 const AGE_2 = 9.6;
-const METHOD_2 = 37377;
-const METHOD_NAME_2 = 'reg2';
-const REG1_ONLY_2 = false;
 const FORM = 'keepalive-bare';
 const SILENT = false;
 const REFRESH_AT = [2.55, 5.1, 7.65, 10.2];
 const MEMBERSHIP_AGE = 11;
+const ENDPOINT_REFRESH_AT = [...REFRESH_AT, 12.75, 15.3];
+// Cover a ten-second expiry followed by a five-second cleanup interval.
+const ENDPOINT_LOOKUP_AGE = 16;
 const FORM_2 = 'keepalive-timestamp';
 const FORM_3 = 'keepalive-bare-padded';
 const FORM_4 = 'keepalive-timestamp-padded';
@@ -181,19 +177,32 @@ async function timingWitness(s: Script, began: number, age: number) {
   s.note(`membership probe at ${format(elapsed, '.3f')} s from registration stimulus`);
 }
 
-async function dataProbe(s: Script, link: string, step: string, start: number, rule: string | null = null) {
+interface DataProbeOptions {
+  rule?: string;
+  window?: number;
+  endpointOnly?: boolean;
+}
+
+function ackWitness(data: Buffer, sequences: number[]): boolean {
+  if (data.length < 8 || data.length > 44 || data.length % 4 !== 0 ||
+    data.readUInt16BE() !== LINK_ACK || data.readUInt16BE(2) !== 0) return false;
+  const entries = numbers(data);
+  return entries.every((seq) => seq < 0x80000000) && entries.some((seq) => sequences.includes(seq));
+}
+
+async function dataProbe(s: Script, link: string, step: string, start: number, {
+  rule, window = MEMBERSHIP_WINDOW, endpointOnly = false,
+}: DataProbeOptions = {}) {
   const sequences = array(range(start, add(start, 10)));
   const payloads = new Set(iterable(sequences).map((seq) => srtPacket(seq)));
   for (const seq of iterable(sequences)) {
     s.send(link, srtPacket(seq));
   }
-  const traffic = await s.read(step, MEMBERSHIP_WINDOW);
+  const traffic = await s.read(step, window);
   const witnesses = iterable(traffic).filter(
     (p) =>
       (equal(p.link, 'endpoint') && has(payloads, p.data)) ||
-      (equal(p.link, link) &&
-        equal(p.data.slice(0, 2), header(LINK_ACK)) &&
-        truth(intersection(toSet(numbers(p.data)), sequences))),
+      (!endpointOnly && p.link === link && ackWitness(p.data, sequences)),
   );
   if (rule) {
     for (const p of iterable(witnesses)) {
@@ -203,58 +212,57 @@ async function dataProbe(s: Script, link: string, step: string, start: number, r
   return truth(witnesses);
 }
 
-async function healthyControl(s: Script, v: Vectors, reg1Only = false) {
+async function healthyControl(s: Script, options: DataProbeOptions = {}) {
   const request = add(add(header(REG1), bytes(reversed(range(128)))), bytes(128));
   const link = 'extra-0';
   const group = await create(s, request, 'fresh-offer', link);
-  if (!truth(reg1Only)) {
-    s.send(link, group);
-    expectShort(await s.read('fresh-join', 0.45), link, REG3, [], { setup: true });
-  }
-  return await dataProbe(s, link, 'fresh-data', 700);
+  s.send(link, group);
+  expectShort(await s.read('fresh-join', 0.45), link, REG3, [], { setup: true });
+  return await dataProbe(s, link, 'fresh-data', 700, options);
 }
 
 async function rejoinControl(s: Script, group: Buffer) {
   s.send('a', group);
-  const replies = select(await s.read('rejoin', 0.45), REG3, 'a');
+  const replies = select(await s.read('rejoin', 1.2), REG3, 'a');
   if (any(iterable(replies).map((p) => shortResponse(p.data, REG3)))) {
-    return await dataProbe(s, 'a', 'rejoined-data', 900);
+    return await dataProbe(s, 'a', 'rejoined-data', 900, { window: REGISTRATION_DATA_WINDOW });
   }
   return false;
+}
+
+async function rxReg1MembershipControl(s: Script, vectors: Vectors) {
+  const [, group] = await registerForTest(s, vectors, REG1);
+  if (await dataProbe(s, 'a', 'immediate-data', 700, { window: REGISTRATION_DATA_WINDOW })) return;
+
+  s.send('a', group);
+  expectShort(await s.read('confirmed-control-join', 1.2), 'a', REG3, [], { setup: true });
+  require(await dataProbe(s, 'a', 'confirmed-control-data', 800, { window: REGISTRATION_DATA_WINDOW }),
+    'a forwarding or link ACK witness after REG2', [], { setup: true });
+  throw new NotTestable('The data path is observable after REG2, but the REG1-only control gives no membership witness');
 }
 
 async function rxRegistrationFloor(
   {
     age,
     method,
-    methodName,
-    reg1Only,
     rule,
-  }: { age: number; method: number; methodName: string; reg1Only: boolean; rule: string },
+  }: { age: number; method: number; rule: string },
   s: Script,
   vectors: Vectors,
 ) {
+  const reg1Only = method === REG1;
   const [began, group] = await registerForTest(s, vectors, method);
   await awaitTime(s, 'silence-since-registration', add(began, age));
   await timingWitness(s, began, age);
-  const known = await dataProbe(s, 'a', 'floor-data', 500, rule);
-  const restored = !truth(reg1Only) && truth(await rejoinControl(s, group));
-  const control = await healthyControl(s, vectors, reg1Only);
-  require(truth(
-    control,
-  ), `data on an immediate ${methodName.toUpperCase()} control`, 'no data membership witness', {
-    setup: true,
-  });
-  if (!truth(known) && !truth(reg1Only)) {
-    require(truth(
-      restored,
-    ), 'same-path data restored by rejoining the original group', 'no same-group recovery witness', {
-      setup: true,
-    });
+  const known = await dataProbe(s, 'a', 'floor-data', 500, { rule, window: REGISTRATION_DATA_WINDOW });
+  if (known) return;
+  if (!reg1Only) {
+    const restored = await rejoinControl(s, group);
+    require(await healthyControl(s, { window: REGISTRATION_DATA_WINDOW }),
+      'a fresh valid registration and data path', [], { setup: true });
+    require(restored, 'same-path data restored by rejoining the original group', [], { setup: true });
   }
-  require(truth(
-    known,
-  ), 'membership after the registration-only silence', 'the delayed data got no forwarding or link ACK', {
+  require(false, 'membership after the registration-only silence', 'the delayed data got no forwarding or link ACK', {
     setup: reg1Only,
   });
 }
@@ -287,7 +295,7 @@ async function rxLinkSibling(
   await timingWitness(s, began, MEMBERSHIP_AGE);
   require(subtract(s.transport.elapsed(), last) <
     3.8, 'final probe inside the last floor', 'late fixture', { setup: true });
-  const target = await dataProbe(s, 'a', 'target', 600, rule);
+  const target = await dataProbe(s, 'a', 'target', 600, { rule });
   require(truth(
     await dataProbe(s, 'b', 'sibling-final', 500),
   ), 'original group still works on the sibling', 'no sibling data witness', { setup: true });
@@ -296,7 +304,7 @@ async function rxLinkSibling(
   require(truth(
     await dataProbe(s, 'a', 'restored', 800),
   ), 'data path after same-group rejoin', 'no data after rejoin', { setup: true });
-  require(truth(await healthyControl(s, vectors)), 'a fresh valid registration and data path', [], {
+  require(truth(await healthyControl(s)), 'a fresh valid registration and data path', [], {
     setup: true,
   });
   if (truth(silent)) {
@@ -316,6 +324,7 @@ async function rxGroupEndpoint(
   let payload: Buffer;
   let traffic: Packet[];
   const [_, group] = await registerForTest(s, vectors, REG2, { sameAddress: true });
+  const initialSent = s.transport.elapsed();
   s.send('a', initial);
   const forwarded = select(await s.read('establish-endpoint', 0.4), null, 'endpoint').filter((p) =>
     equal(p.data, initial),
@@ -323,8 +332,8 @@ async function rxGroupEndpoint(
   require(truth(forwarded), 'a live original group socket at the endpoint', [], { setup: true });
   const peer = forwarded[0].peer;
   const began = s.transport.elapsed();
-  last = began;
-  for (const [i, age] of enumerate([0, ...REFRESH_AT])) {
+  last = initialSent;
+  for (const [i, age] of enumerate([0, ...ENDPOINT_REFRESH_AT])) {
     await awaitTime(s, `wait-${i}`, add(began, age));
     if (truth(i)) {
       now = s.transport.elapsed();
@@ -337,21 +346,23 @@ async function rxGroupEndpoint(
     payload = srtPacket(add(440, i));
     s.send('endpoint', payload, { peer: peer });
     traffic = await s.read(`endpoint-${i}`, 0.4);
-    if (!truth(silent)) {
+    // A group that disappears can also stop forwarding on its original socket.
+    // Use the initial return path as setup and the later lookup as evidence.
+    if (i === 0 && !truth(silent)) {
       require(any(
         iterable(traffic).map((p) => equal(p.link, 'a') && equal(p.data, payload)),
-      ), 'original SRT endpoint traffic throughout', i, { setup: true });
+      ), 'an initial return path from the original SRT endpoint', i, { setup: true });
     }
   }
-  await awaitTime(s, 'wait-final', add(began, MEMBERSHIP_AGE));
-  await timingWitness(s, began, MEMBERSHIP_AGE);
+  await awaitTime(s, 'wait-final', add(began, ENDPOINT_LOOKUP_AGE));
+  await timingWitness(s, began, ENDPOINT_LOOKUP_AGE);
   require(subtract(s.transport.elapsed(), last) <
     3.8, 'group probe inside the last floor', 'late fixture', { setup: true });
   s.send('b', group);
   traffic = select(await s.read('lookup', 0.8), null, 'b', { rules: [rule] });
   const known = any(iterable(traffic).map((p) => shortResponse(p.data, REG3)));
   const unknown = any(iterable(traffic).map((p) => shortResponse(p.data, REG_NGP)));
-  require(truth(await healthyControl(s, vectors)), 'a fresh valid registration and data path', [], {
+  require(await healthyControl(s, { endpointOnly: true }), 'a fresh valid registration and endpoint forwarding', [], {
     setup: true,
   });
   if (truth(silent)) {
@@ -389,9 +400,10 @@ export const cases: readonly Case[] = [
     name: 'rx-new-reg1-4s',
     role: 'receiver',
     rules: ['TMO-01'],
+    control: rxReg1MembershipControl,
     play: (s, vectors) =>
       rxRegistrationFloor(
-        { age: AGE, method: METHOD, methodName: METHOD_NAME, reg1Only: REG1_ONLY, rule: 'TMO-01' },
+        { age: AGE, method: REG1, rule: 'TMO-01' },
         s,
         vectors,
       ),
@@ -400,9 +412,10 @@ export const cases: readonly Case[] = [
     name: 'rx-new-reg1-10s',
     role: 'receiver',
     rules: ['TMO-05'],
+    control: rxReg1MembershipControl,
     play: (s, vectors) =>
       rxRegistrationFloor(
-        { age: AGE_2, method: METHOD, methodName: METHOD_NAME, reg1Only: REG1_ONLY, rule: 'TMO-05' },
+        { age: AGE_2, method: REG1, rule: 'TMO-05' },
         s,
         vectors,
       ),
@@ -413,7 +426,7 @@ export const cases: readonly Case[] = [
     rules: ['TMO-01'],
     play: (s, vectors) =>
       rxRegistrationFloor(
-        { age: AGE, method: METHOD_2, methodName: METHOD_NAME_2, reg1Only: REG1_ONLY_2, rule: 'TMO-01' },
+        { age: AGE, method: REG2, rule: 'TMO-01' },
         s,
         vectors,
       ),
@@ -424,7 +437,7 @@ export const cases: readonly Case[] = [
     rules: ['TMO-05'],
     play: (s, vectors) =>
       rxRegistrationFloor(
-        { age: AGE_2, method: METHOD_2, methodName: METHOD_NAME_2, reg1Only: REG1_ONLY_2, rule: 'TMO-05' },
+        { age: AGE_2, method: REG2, rule: 'TMO-05' },
         s,
         vectors,
       ),

@@ -1,22 +1,18 @@
-import type { Case, Script } from '../oracle.ts';
-import { require } from '../oracle.ts';
+import type { Case, Script, Trace } from '../oracle.ts';
+import { NotTestable, require } from '../oracle.ts';
 import type { Packet, Vectors } from '../wire.ts';
-import { KEEPALIVE, REG2, keepaliveResponse, select } from '../wire.ts';
+import { KEEPALIVE, REG2, REG3, keepaliveResponse, select } from '../wire.ts';
 import {
-  add,
   all,
-  any,
   describe,
   equal,
-  has,
   iterable,
-  length,
   truth,
-  writeInteger,
 } from '../operations.ts';
-import { packetShape, registered, probeForm, registerForTest } from './fixtures.ts';
+import { expectShort, packetShape, registered, registerForTest } from './fixtures.ts';
 
 const REPLY = 0.3;
+const ATTRIBUTION_WINDOW = 3;
 const KEEPALIVE_FORMS = [
   'keepalive-bare',
   'keepalive-timestamp',
@@ -24,14 +20,6 @@ const KEEPALIVE_FORMS = [
   'keepalive-timestamp-padded',
   'keepalive-extended',
 ];
-const FORM = 'keepalive-bare';
-const RULE = 'KA-02';
-const STAMPED = false;
-const FORM_2 = 'keepalive-timestamp';
-const STAMPED_2 = true;
-const FORM_3 = 'keepalive-bare-padded';
-const FORM_4 = 'keepalive-timestamp-padded';
-const FORM_5 = 'keepalive-extended';
 
 async function rxKeepaliveEcho(s: Script, vectors: Vectors) {
   let payload: Buffer;
@@ -58,53 +46,43 @@ async function rxKeepaliveSuffix(s: Script, vectors: Vectors) {
   );
 }
 
-async function challenge(
-  s: Script,
-  vectors: Vectors,
-  step: string,
-  encoding: string,
-  wait: number,
-  offset: number,
-): Promise<[Buffer, Packet[]]> {
-  let millis;
-  let pkt;
-  pkt = probeForm(s, vectors, encoding);
-  if (length(pkt) >= 10 && !equal(encoding, 'keepalive-bare-padded')) {
-    millis = s.wallMillis(offset);
-    pkt = add(add(pkt.slice(0, 2), writeInteger(millis, 8, 'big')), pkt.slice(10));
-  }
-  s.send('a', pkt);
-  const traffic = select(await s.read(step, wait), KEEPALIVE, 'a').filter((p) => keepaliveResponse(p.data));
-  return [pkt, traffic];
+async function rxKaIdle(s: Script, vectors: Vectors) {
+  await registerForTest(s, vectors, REG2, { sameAddress: true });
+  await s.read('keepalive-idle', ATTRIBUTION_WINDOW);
 }
 
-async function rxKaAttribution(
-  { form, rule, stamped }: { form: string; rule: string; stamped: boolean },
-  s: Script,
-  vectors: Vectors,
-) {
-  await registerForTest(s, vectors, REG2, { sameAddress: true });
-  const [before, first] = await challenge(s, vectors, 'control-before', 'keepalive-extended', 0.4, -50000);
-  const [probe, replies] = await challenge(s, vectors, 'probe', form, 3.2, -30000);
-  const [after, last] = await challenge(s, vectors, 'control-after', 'keepalive-extended', 0.4, -10000);
-  require(any(iterable(first).map((p) => equal(p.data.slice(0, 10), before.slice(0, 10)))) &&
-    any(
-      iterable(last).map((p) => equal(p.data.slice(0, 10), after.slice(0, 10))),
-    ), 'two attributable extended controls', [packetShape(first), packetShape(last)], { setup: true });
-  const candidates = iterable(replies).filter(
-    (p) => !has(new Set([before.slice(0, 10), after.slice(0, 10)]), p.data.slice(0, 10)),
-  );
-  require(truth(candidates), 'a same-link candidate reply inside the tested window', packetShape(replies));
-  const matched =
-    truth(stamped) && any(iterable(candidates).map((p) => equal(p.data.slice(0, 10), probe.slice(0, 10))));
-  for (const p of iterable(candidates)) {
-    if (truth(stamped) && equal(p.data.slice(0, 10), probe.slice(0, 10))) {
-      p.rules.add(rule);
-    }
+function validWitness(data: Buffer, vectors: Vectors): boolean {
+  return keepaliveResponse(data) && (data.length !== 38 ||
+    data.subarray(10, 14).equals(vectors['keepalive-extended'].subarray(10, 14)));
+}
+
+function sawKeepalive(trace: Trace, vectors: Vectors): boolean {
+  return trace.some((event) => event.action === 'read' &&
+    event.packets.some((p) => p.link === 'a' && validWitness(Buffer.from(p.bytes, 'hex'), vectors)));
+}
+
+async function rxKaAttribution(form: string, stamped: boolean, s: Script, vectors: Vectors) {
+  const [, group] = await registerForTest(s, vectors, REG2, { sameAddress: true });
+  const control = s.control?.trace;
+  require(control && control.some((event) => event.action === 'read' && event.step === 'keepalive-idle'),
+    'a matched no-stimulus window', [], { setup: true });
+  const quiet = !sawKeepalive(control, vectors) && !sawKeepalive(s.receipt(), vectors);
+  const probe = Buffer.from(vectors[form]);
+  if (stamped) probe.writeBigUInt64BE(BigInt(s.wallMillis(-30000)), 2);
+  s.send('a', probe);
+  const replies = select(await s.read('probe', ATTRIBUTION_WINDOW), KEEPALIVE, 'a')
+    .filter((p) => validWitness(p.data, vectors));
+  const tagged = stamped && replies.find((p) => p.data.subarray(0, 10).equals(probe.subarray(0, 10)));
+  const witness = tagged || (quiet ? replies[0] : undefined);
+  if (witness) {
+    witness.rules.add('KA-02');
+    return;
   }
-  require(truth(matched), 'an attributed reply distinct from unsolicited traffic', packetShape(
-    candidates,
-  ), { setup: true });
+
+  s.send('a', group);
+  expectShort(await s.read('post-probe-join', 1.2), 'a', REG3, [], { setup: true });
+  if (replies.length) throw new NotTestable('A same-link KEEPALIVE is indistinguishable from the no-stimulus traffic');
+  require(false, 'an attributable same-link KEEPALIVE in the observation window', [], { setup: true });
 }
 
 export const cases: readonly Case[] = [
@@ -116,34 +94,11 @@ export const cases: readonly Case[] = [
     observe: true,
     play: rxKeepaliveSuffix,
   },
-  {
-    name: 'rx-ka-keepalive-bare',
+  ...KEEPALIVE_FORMS.map((form): Case => ({
+    name: `rx-ka-${form}`,
     role: 'receiver',
     rules: ['KA-02'],
-    play: (s, vectors) => rxKaAttribution({ form: FORM, rule: RULE, stamped: STAMPED }, s, vectors),
-  },
-  {
-    name: 'rx-ka-keepalive-timestamp',
-    role: 'receiver',
-    rules: ['KA-02'],
-    play: (s, vectors) => rxKaAttribution({ form: FORM_2, rule: RULE, stamped: STAMPED_2 }, s, vectors),
-  },
-  {
-    name: 'rx-ka-keepalive-bare-padded',
-    role: 'receiver',
-    rules: ['KA-02'],
-    play: (s, vectors) => rxKaAttribution({ form: FORM_3, rule: RULE, stamped: STAMPED }, s, vectors),
-  },
-  {
-    name: 'rx-ka-keepalive-timestamp-padded',
-    role: 'receiver',
-    rules: ['KA-02'],
-    play: (s, vectors) => rxKaAttribution({ form: FORM_4, rule: RULE, stamped: STAMPED_2 }, s, vectors),
-  },
-  {
-    name: 'rx-ka-keepalive-extended',
-    role: 'receiver',
-    rules: ['KA-02'],
-    play: (s, vectors) => rxKaAttribution({ form: FORM_5, rule: RULE, stamped: STAMPED_2 }, s, vectors),
-  },
+    control: rxKaIdle,
+    play: (s, vectors) => rxKaAttribution(form, !['keepalive-bare', 'keepalive-bare-padded'].includes(form), s, vectors),
+  })),
 ];

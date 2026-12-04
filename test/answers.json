@@ -4369,18 +4369,6 @@
           "a",
           "91000000000001f4"
         ]
-      ],
-      "fresh-offer": [
-        [
-          "extra-0",
-          "92017f7e7d7c7b7a797877767574737271706f6e6d6c6b6a696867666564636261605f5e5d5c5b5a595857565554535251504f4e4d4c4b4a494847464544434241403f3e3d3c3b3a393837363534333231302f2e2d2c2b2a292827262524232221201f1e1d1c1b1a191817161514131211100f0e0d0c0b0a09080706050403020100808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff"
-        ]
-      ],
-      "fresh-data": [
-        [
-          "extra-0",
-          "91000000000002bc"
-        ]
       ]
     },
     "mutation": [
@@ -4389,7 +4377,21 @@
       null
     ],
     "failure": "membership after the registration-only silence",
-    "changed": "inconclusive"
+    "changed": "inconclusive",
+    "controlAnswers": {
+      "original-offer": [
+        [
+          "a",
+          "9201000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff"
+        ]
+      ],
+      "immediate-data": [
+        [
+          "a",
+          "91000000000002bc"
+        ]
+      ]
+    }
   },
   "rx-new-reg1-10s": {
     "answers": {
@@ -4405,18 +4407,6 @@
           "a",
           "91000000000001f4"
         ]
-      ],
-      "fresh-offer": [
-        [
-          "extra-0",
-          "92017f7e7d7c7b7a797877767574737271706f6e6d6c6b6a696867666564636261605f5e5d5c5b5a595857565554535251504f4e4d4c4b4a494847464544434241403f3e3d3c3b3a393837363534333231302f2e2d2c2b2a292827262524232221201f1e1d1c1b1a191817161514131211100f0e0d0c0b0a09080706050403020100808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff"
-        ]
-      ],
-      "fresh-data": [
-        [
-          "extra-0",
-          "91000000000002bc"
-        ]
       ]
     },
     "mutation": [
@@ -4425,7 +4415,21 @@
       null
     ],
     "failure": "membership after the registration-only silence",
-    "changed": "inconclusive"
+    "changed": "inconclusive",
+    "controlAnswers": {
+      "original-offer": [
+        [
+          "a",
+          "9201000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff"
+        ]
+      ],
+      "immediate-data": [
+        [
+          "a",
+          "91000000000002bc"
+        ]
+      ]
+    }
   },
   "rx-new-reg2-4s": {
     "answers": {
@@ -4447,7 +4451,15 @@
           "a",
           "91000000000001f4"
         ]
-      ],
+      ]
+    },
+    "mutation": [
+      "floor-data",
+      0,
+      null
+    ],
+    "failure": "membership after the registration-only silence",
+    "mutationControls": {
       "rejoin": [
         [
           "a",
@@ -4478,13 +4490,7 @@
           "9202"
         ]
       ]
-    },
-    "mutation": [
-      "floor-data",
-      0,
-      null
-    ],
-    "failure": "membership after the registration-only silence"
+    }
   },
   "rx-new-reg2-10s": {
     "answers": {
@@ -4506,7 +4512,15 @@
           "a",
           "91000000000001f4"
         ]
-      ],
+      ]
+    },
+    "mutation": [
+      "floor-data",
+      0,
+      null
+    ],
+    "failure": "membership after the registration-only silence",
+    "mutationControls": {
       "rejoin": [
         [
           "a",
@@ -4537,13 +4551,7 @@
           "9202"
         ]
       ]
-    },
-    "mutation": [
-      "floor-data",
-      0,
-      null
-    ],
-    "failure": "membership after the registration-only silence"
+    }
   },
   "tx-reg1-phase-055ms": {
     "answers": {
@@ -5040,22 +5048,10 @@
           "9202"
         ]
       ],
-      "control-before": [
-        [
-          "a",
-          "9000000001aebc9700b0c01f00010000000700004e200000000c0000002d0000000300098968"
-        ]
-      ],
       "probe": [
         [
           "a",
           "9000"
-        ]
-      ],
-      "control-after": [
-        [
-          "a",
-          "9000000001aebc979cf0c01f00010000000700004e200000000c0000002d0000000300098968"
         ]
       ]
     },
@@ -5064,8 +5060,31 @@
       0,
       null
     ],
-    "failure": "same-link candidate reply",
-    "baseline": "inconclusive"
+    "failure": "an attributable same-link KEEPALIVE in the observation window",
+    "controlAnswers": {
+      "original-offer": [
+        [
+          "a",
+          "9201000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff"
+        ]
+      ],
+      "original-join": [
+        [
+          "a",
+          "9202"
+        ]
+      ],
+      "keepalive-idle": []
+    },
+    "mutationControls": {
+      "post-probe-join": [
+        [
+          "a",
+          "9202"
+        ]
+      ]
+    },
+    "changed": "inconclusive"
   },
   "rx-ka-keepalive-timestamp": {
     "answers": {
@@ -5081,22 +5100,10 @@
           "9202"
         ]
       ],
-      "control-before": [
-        [
-          "a",
-          "9000000001aebc9700b0c01f00010000000700004e200000000c0000002d0000000300098968"
-        ]
-      ],
       "probe": [
         [
           "a",
           "9000000001aebc974ed0"
-        ]
-      ],
-      "control-after": [
-        [
-          "a",
-          "9000000001aebc979cf0c01f00010000000700004e200000000c0000002d0000000300098968"
         ]
       ]
     },
@@ -5105,7 +5112,31 @@
       0,
       null
     ],
-    "failure": "same-link candidate reply"
+    "failure": "an attributable same-link KEEPALIVE in the observation window",
+    "controlAnswers": {
+      "original-offer": [
+        [
+          "a",
+          "9201000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff"
+        ]
+      ],
+      "original-join": [
+        [
+          "a",
+          "9202"
+        ]
+      ],
+      "keepalive-idle": []
+    },
+    "mutationControls": {
+      "post-probe-join": [
+        [
+          "a",
+          "9202"
+        ]
+      ]
+    },
+    "changed": "inconclusive"
   },
   "rx-ka-keepalive-bare-padded": {
     "answers": {
@@ -5121,22 +5152,10 @@
           "9202"
         ]
       ],
-      "control-before": [
-        [
-          "a",
-          "9000000001aebc9700b0c01f00010000000700004e200000000c0000002d0000000300098968"
-        ]
-      ],
       "probe": [
         [
           "a",
           "9000"
-        ]
-      ],
-      "control-after": [
-        [
-          "a",
-          "9000000001aebc979cf0c01f00010000000700004e200000000c0000002d0000000300098968"
         ]
       ]
     },
@@ -5145,8 +5164,31 @@
       0,
       null
     ],
-    "failure": "same-link candidate reply",
-    "baseline": "inconclusive"
+    "failure": "an attributable same-link KEEPALIVE in the observation window",
+    "controlAnswers": {
+      "original-offer": [
+        [
+          "a",
+          "9201000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff"
+        ]
+      ],
+      "original-join": [
+        [
+          "a",
+          "9202"
+        ]
+      ],
+      "keepalive-idle": []
+    },
+    "mutationControls": {
+      "post-probe-join": [
+        [
+          "a",
+          "9202"
+        ]
+      ]
+    },
+    "changed": "inconclusive"
   },
   "rx-ka-keepalive-timestamp-padded": {
     "answers": {
@@ -5162,22 +5204,10 @@
           "9202"
         ]
       ],
-      "control-before": [
-        [
-          "a",
-          "9000000001aebc9700b0c01f00010000000700004e200000000c0000002d0000000300098968"
-        ]
-      ],
       "probe": [
         [
           "a",
           "9000000001aebc974ed000000000000000000000000000000000000000000000"
-        ]
-      ],
-      "control-after": [
-        [
-          "a",
-          "9000000001aebc979cf0c01f00010000000700004e200000000c0000002d0000000300098968"
         ]
       ]
     },
@@ -5186,7 +5216,31 @@
       0,
       null
     ],
-    "failure": "same-link candidate reply"
+    "failure": "an attributable same-link KEEPALIVE in the observation window",
+    "controlAnswers": {
+      "original-offer": [
+        [
+          "a",
+          "9201000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff"
+        ]
+      ],
+      "original-join": [
+        [
+          "a",
+          "9202"
+        ]
+      ],
+      "keepalive-idle": []
+    },
+    "mutationControls": {
+      "post-probe-join": [
+        [
+          "a",
+          "9202"
+        ]
+      ]
+    },
+    "changed": "inconclusive"
   },
   "rx-ka-keepalive-extended": {
     "answers": {
@@ -5202,22 +5256,10 @@
           "9202"
         ]
       ],
-      "control-before": [
-        [
-          "a",
-          "9000000001aebc9700b0c01f00010000000700004e200000000c0000002d0000000300098968"
-        ]
-      ],
       "probe": [
         [
           "a",
           "9000000001aebc974ed0c01f00010000000700004e200000000c0000002d0000000300098968"
-        ]
-      ],
-      "control-after": [
-        [
-          "a",
-          "9000000001aebc979cf0c01f00010000000700004e200000000c0000002d0000000300098968"
         ]
       ]
     },
@@ -5226,7 +5268,31 @@
       0,
       null
     ],
-    "failure": "same-link candidate reply"
+    "failure": "an attributable same-link KEEPALIVE in the observation window",
+    "controlAnswers": {
+      "original-offer": [
+        [
+          "a",
+          "9201000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff"
+        ]
+      ],
+      "original-join": [
+        [
+          "a",
+          "9202"
+        ]
+      ],
+      "keepalive-idle": []
+    },
+    "mutationControls": {
+      "post-probe-join": [
+        [
+          "a",
+          "9202"
+        ]
+      ]
+    },
+    "changed": "inconclusive"
   },
   "rx-sibling-keepalive-bare": {
     "answers": {
@@ -5892,14 +5958,28 @@
       ],
       "fresh-data": [
         [
-          "extra-0",
-          "91000000000002bc"
+          "endpoint",
+          "000002bc00000000000000e60000000174657374"
         ]
       ],
       "fresh-join": [
         [
           "extra-0",
           "9202"
+        ]
+      ],
+      "wait-5": [],
+      "endpoint-5": [
+        [
+          "a",
+          "000001bd00000000000000e60000000174657374"
+        ]
+      ],
+      "wait-6": [],
+      "endpoint-6": [
+        [
+          "a",
+          "000001be00000000000000e60000000174657374"
         ]
       ]
     },
@@ -5983,14 +6063,28 @@
       ],
       "fresh-data": [
         [
-          "extra-0",
-          "91000000000002bc"
+          "endpoint",
+          "000002bc00000000000000e60000000174657374"
         ]
       ],
       "fresh-join": [
         [
           "extra-0",
           "9202"
+        ]
+      ],
+      "wait-5": [],
+      "endpoint-5": [
+        [
+          "a",
+          "000001bd00000000000000e60000000174657374"
+        ]
+      ],
+      "wait-6": [],
+      "endpoint-6": [
+        [
+          "a",
+          "000001be00000000000000e60000000174657374"
         ]
       ]
     },
@@ -6074,14 +6168,28 @@
       ],
       "fresh-data": [
         [
-          "extra-0",
-          "91000000000002bc"
+          "endpoint",
+          "000002bc00000000000000e60000000174657374"
         ]
       ],
       "fresh-join": [
         [
           "extra-0",
           "9202"
+        ]
+      ],
+      "wait-5": [],
+      "endpoint-5": [
+        [
+          "a",
+          "000001bd00000000000000e60000000174657374"
+        ]
+      ],
+      "wait-6": [],
+      "endpoint-6": [
+        [
+          "a",
+          "000001be00000000000000e60000000174657374"
         ]
       ]
     },
@@ -6165,14 +6273,28 @@
       ],
       "fresh-data": [
         [
-          "extra-0",
-          "91000000000002bc"
+          "endpoint",
+          "000002bc00000000000000e60000000174657374"
         ]
       ],
       "fresh-join": [
         [
           "extra-0",
           "9202"
+        ]
+      ],
+      "wait-5": [],
+      "endpoint-5": [
+        [
+          "a",
+          "000001bd00000000000000e60000000174657374"
+        ]
+      ],
+      "wait-6": [],
+      "endpoint-6": [
+        [
+          "a",
+          "000001be00000000000000e60000000174657374"
         ]
       ]
     },
@@ -6256,14 +6378,28 @@
       ],
       "fresh-data": [
         [
-          "extra-0",
-          "91000000000002bc"
+          "endpoint",
+          "000002bc00000000000000e60000000174657374"
         ]
       ],
       "fresh-join": [
         [
           "extra-0",
           "9202"
+        ]
+      ],
+      "wait-5": [],
+      "endpoint-5": [
+        [
+          "a",
+          "000001bd00000000000000e60000000174657374"
+        ]
+      ],
+      "wait-6": [],
+      "endpoint-6": [
+        [
+          "a",
+          "000001be00000000000000e60000000174657374"
         ]
       ]
     },
@@ -6347,14 +6483,28 @@
       ],
       "fresh-data": [
         [
-          "extra-0",
-          "91000000000002bc"
+          "endpoint",
+          "000002bc00000000000000e60000000174657374"
         ]
       ],
       "fresh-join": [
         [
           "extra-0",
           "9202"
+        ]
+      ],
+      "wait-5": [],
+      "endpoint-5": [
+        [
+          "a",
+          "000001bd00000000000000e60000000174657374"
+        ]
+      ],
+      "wait-6": [],
+      "endpoint-6": [
+        [
+          "a",
+          "000001be00000000000000e60000000174657374"
         ]
       ]
     },

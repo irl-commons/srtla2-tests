@@ -52,7 +52,7 @@ async function trial(test: Case, profile: Profile, control?: Outcome): Promise<O
             control,
             running: () => program.child.exitCode === null && program.child.signalCode === null,
           });
-          if ((outcome.status === 'passed' || outcome.status === 'failed') && delay.max > 50_000_000) {
+          if (['passed', 'failed', 'not testable'].includes(outcome.status) && delay.max > 50_000_000) {
             return { ...outcome, status: 'inconclusive', detail: 'Host timing exceeded the trial margin' };
           }
           return outcome;

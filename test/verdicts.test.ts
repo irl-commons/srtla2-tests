@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { assess, FixtureReplay } from '../src/oracle.ts';
-import type { Answer, SelfCheck } from '../src/oracle.ts';
+import type { Answer, Answers, SelfCheck, Transport } from '../src/oracle.ts';
+import { rowsFor } from '../src/results.ts';
 import { vectors } from '../src/spec.ts';
 import { suite } from '../src/suite.ts';
+import { KEEPALIVE, REG2, srtPacket } from '../src/wire.ts';
 
 const examples: Record<string, SelfCheck> = JSON.parse(
   readFileSync(new URL('answers.json', import.meta.url), 'utf8'),
@@ -17,6 +19,165 @@ async function replay(name: string, answers: Record<string, Answer[]>) {
   const fixture = suite.find((item) => item.name === name)!;
   return assess(fixture, new FixtureReplay(answers), vectors);
 }
+
+async function replayWithControl(name: string, answers: Answers, controlAnswers = examples[name].controlAnswers!) {
+  const fixture = suite.find((item) => item.name === name)!;
+  const control = await assess({ ...fixture, control: undefined, play: fixture.control! }, new FixtureReplay(controlAnswers), vectors);
+  return assess(fixture, new FixtureReplay(answers), vectors, { control });
+}
+
+for (const [form, length] of [
+  ['keepalive-bare', 2], ['keepalive-timestamp', 10], ['keepalive-bare-padded', 32],
+  ['keepalive-timestamp-padded', 32], ['keepalive-extended', 38],
+] as const) {
+  test(`KA-02 sends ${form} at ${length} bytes and accepts a short reply on a quiet link`, async () => {
+    const name = `rx-ka-${form}`;
+    const answers = example(name);
+    answers.probe = [['a', '9000', 1.1]];
+    const result = await replayWithControl(name, answers);
+    assert.equal(result.status, 'passed');
+    const sends = result.trace?.filter((event) => event.action === 'send').filter((event) => event.bytes.startsWith('9000'));
+    assert.equal(sends?.length, 1);
+    assert.equal(sends?.[0].bytes.length, length * 2);
+  });
+}
+
+test('KA-02 cannot credit a bare response amid idle traffic', async () => {
+  const name = 'rx-ka-keepalive-bare';
+  const control: Answers = { ...examples[name].controlAnswers, 'keepalive-idle': [['a', '9000']] };
+  const result = await replayWithControl(name, { ...example(name), ...examples[name].mutationControls }, control);
+  assert.equal(result.status, 'not testable');
+});
+
+test('KA-02 attributes a matching timestamp even amid idle traffic', async () => {
+  const name = 'rx-ka-keepalive-timestamp';
+  const control: Answers = { ...examples[name].controlAnswers, 'keepalive-idle': [['a', '9000']] };
+  const result = await replayWithControl(name, example(name), control);
+  assert.equal(result.status, 'passed');
+});
+
+test('KA-02 rejects a matching timestamp in an invalid extended reply', async () => {
+  const name = 'rx-ka-keepalive-timestamp';
+  const answers: Record<string, Answer[]> = { ...example(name), 'post-probe-join': [['a', '9202']] };
+  answers.probe = [['a', answers.probe[0][1].slice(0, 20) + '00'.repeat(28)]];
+  const control: Answers = { ...examples[name].controlAnswers, 'keepalive-idle': [['a', '9000']] };
+  assert.equal((await replayWithControl(name, answers, control)).status, 'inconclusive');
+});
+
+test('KA-02 silence or replies only on the wrong link stay inconclusive', async () => {
+  const name = 'rx-ka-keepalive-bare';
+  const answers: Record<string, Answer[]> = {
+    ...example(name), 'post-probe-join': [['a', '9202']], probe: [['b', '9000']],
+  };
+  assert.equal((await replayWithControl(name, answers)).status, 'inconclusive');
+  answers.probe = [];
+  assert.equal((await replayWithControl(name, answers)).status, 'inconclusive');
+});
+
+for (const [seconds, rule] of [[4, 'TMO-01'], [10, 'TMO-05']] as const) {
+  test(`${rule} distinguishes an unobservable REG1 state from an unverified setup`, async () => {
+    const name = `rx-new-reg1-${seconds}s`;
+    const control: Record<string, readonly Answer[]> = {
+      ...examples[name].controlAnswers, 'immediate-data': [], 'confirmed-control-join': [['a', '9202']],
+      'confirmed-control-data': [['endpoint', srtPacket(800).toString('hex')]],
+    };
+    const outcome = await replayWithControl(name, {}, control);
+    assert.equal(outcome.status, 'not testable');
+    const profile = { name: 'BELABOX_srtla', role: 'receiver', commit: '37862da3d0c13b46956efd3f88877053293d97d6' } as const;
+    const rows = rowsFor(profile, [
+      { case: name, rules: [rule], rounds: Array(3).fill(outcome) },
+      { case: `rx-new-reg2-${seconds}s`, rules: [rule], rounds: Array(3).fill({ status: 'passed', detail: '' }) },
+    ], '2026-12-04');
+    assert.equal(rows[0].verdict, 'inconclusive');
+    control['confirmed-control-data'] = [];
+    assert.equal((await replayWithControl(name, {}, control)).status, 'inconclusive');
+  });
+
+  test(`${rule} allows a later membership witness without shifting the probe across its floor`, async () => {
+    const name = `rx-new-reg2-${seconds}s`;
+    const answers = example(name);
+    answers['floor-data'] = [['endpoint', srtPacket(500).toString('hex'), 1.1]];
+    const outcome = await replay(name, answers);
+    assert.equal(outcome.status, 'passed');
+    const sent = outcome.trace?.filter((event) => event.action === 'send') ?? [];
+    const joined = sent.find((event) => event.bytes.startsWith('9201'))!;
+    const probe = sent.find((event) => event.bytes === srtPacket(500).toString('hex'))!;
+    assert.ok(probe.at_seconds - joined.at_seconds < seconds);
+  });
+}
+
+for (const expiry of [10, 15]) {
+  test(`TMO-03 observes expiry at ${expiry}s when the receiver ignores 10-byte refreshes`, async () => {
+    const name = 'rx-endpoint-keepalive-timestamp';
+    const fixture = suite.find((item) => item.name === name)!;
+    const wire = new FixtureReplay(example(name));
+    let initial: number | undefined;
+    let lookup = 0;
+    const refreshes: number[] = [];
+    const transport: Transport = {
+      elapsed: () => wire.elapsed(),
+      wallMillis: (offset) => wire.wallMillis(offset),
+      send(link, payload) {
+        const type = payload.readUInt16BE();
+        if (link === 'a' && payload[0] < 128) initial = wire.elapsed();
+        if (link === 'a' && type === KEEPALIVE) {
+          assert.equal(payload.length, 10);
+          refreshes.push(wire.elapsed());
+        }
+        if (link === 'b' && type === REG2) lookup = wire.elapsed();
+      },
+      read(step, window) {
+        const expired = initial !== undefined && wire.elapsed() - initial >= expiry;
+        if (expired && step.startsWith('endpoint-')) wire.answers.set(step, []);
+        if (expired && step === 'lookup') wire.answers.set(step, [['b', '9211']]);
+        return wire.read(step, window);
+      },
+    };
+    const result = await assess(fixture, transport, vectors);
+    assert.equal(result.status, 'failed', result.detail);
+    assert.ok(lookup - initial! > 15);
+    assert.equal(refreshes.length, 6);
+    assert.ok([...refreshes, lookup].every((at, i) => at - (i ? refreshes[i - 1] : initial!) < 4));
+  });
+}
+
+test('TMO-03 still requires explicit group loss and a working endpoint control', async () => {
+  const name = 'rx-endpoint-keepalive-timestamp';
+  const answers = example(name);
+  answers['endpoint-6'] = [];
+  answers.lookup = [];
+  assert.equal((await replay(name, answers)).status, 'inconclusive');
+  answers.lookup = [['b', '9211']];
+  answers['fresh-data'] = [['extra-0', '91000000000002bc']];
+  assert.equal((await replay(name, answers)).status, 'inconclusive');
+});
+
+test('a malformed link ACK does not establish a TMO registration witness', async () => {
+  const name = 'rx-new-reg1-4s';
+  const control: Record<string, readonly Answer[]> = {
+    ...examples[name].controlAnswers, 'immediate-data': [], 'confirmed-control-join': [['a', '9202']],
+    'confirmed-control-data': [['a', '9100000100000320aa']],
+  };
+  assert.equal((await replayWithControl(name, {}, control)).status, 'inconclusive');
+  control['confirmed-control-data'] = [['a', '9100000000000320']];
+  assert.equal((await replayWithControl(name, {}, control)).status, 'not testable');
+});
+
+test('TMO-03 includes the initial endpoint read in the first KEEPALIVE gap', async () => {
+  const name = 'rx-endpoint-keepalive-timestamp';
+  const fixture = suite.find((item) => item.name === name)!;
+  const answers: Answers = { ...example(name), lookup: [['b', '9211']], 'initial-delay': [] };
+  class DelayedEndpointReplay extends FixtureReplay {
+    override async read(step: string, window: number) {
+      const observed = await super.read(step, window);
+      if (step === 'establish-endpoint') await super.read('initial-delay', 1.25);
+      return observed;
+    }
+  }
+  const outcome = await assess(fixture, new DelayedEndpointReplay(answers), vectors);
+  assert.equal(outcome.status, 'inconclusive');
+  assert.match(outcome.detail, /refresh inside its floor/);
+});
 
 for (const [name, step] of [
   ['rx-unknown-group', 'unknown'],

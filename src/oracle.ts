@@ -1,7 +1,7 @@
 import { Packet } from './wire.ts';
 import type { PacketRecord, Peer, Role, Vectors } from './wire.ts';
 
-export type Status = 'passed' | 'failed' | 'inconclusive' | 'not applicable' | 'observation';
+export type Status = 'passed' | 'failed' | 'inconclusive' | 'not testable' | 'not applicable' | 'observation';
 export type Answer = readonly [string, string, number?, Peer?];
 export type Answers = Readonly<Record<string, readonly Answer[]>>;
 export type Mutation = readonly [string, number | null, Answer | null];
@@ -59,6 +59,7 @@ export class Failure extends Error {
   }
 }
 export class Inconclusive extends Error {}
+export class NotTestable extends Error {}
 
 export function require(
   condition: unknown,
@@ -78,9 +79,11 @@ export class Script {
   readonly observations: string[] = [];
 
   readonly transport: Transport;
+  readonly control?: Outcome;
 
-  constructor(transport: Transport) {
+  constructor(transport: Transport, control?: Outcome) {
     this.transport = transport;
+    this.control = control;
   }
 
   send(link: string, data: Buffer, { peer = null }: { peer?: Peer | null } = {}): void {
@@ -130,8 +133,9 @@ interface Assessment {
 }
 
 export function missingControl(control?: Outcome): Outcome {
+  const status = control?.status;
   return {
-    status: control?.status === 'not applicable' ? 'not applicable' : 'inconclusive',
+    status: status === 'not applicable' || status === 'not testable' ? status : 'inconclusive',
     detail: control?.detail || 'A fresh no-stimulus control is required',
     ...(control ? { control } : {}),
   };
@@ -144,7 +148,7 @@ export async function assess(
   { control, running }: Assessment = {},
 ): Promise<Outcome> {
   if (test.control && control?.status !== 'passed') return missingControl(control);
-  const script = new Script(transport);
+  const script = new Script(transport, control);
   let status: Status = 'passed';
   let detail = '';
   let failedRule: string | undefined;
@@ -157,10 +161,11 @@ export async function assess(
       if (failedRule && !test.rules.includes(failedRule))
         throw new Error('Failure named a rule outside the case');
     } else if (error instanceof Inconclusive) status = 'inconclusive';
+    else if (error instanceof NotTestable) status = 'not testable';
     else throw error;
     detail = error.message;
   }
-  if (status === 'passed' && running && !running()) {
+  if ((status === 'passed' || status === 'not testable') && running && !running()) {
     status = 'inconclusive';
     detail = 'Program exited during the observation window';
   }

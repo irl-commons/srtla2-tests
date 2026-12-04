@@ -27,7 +27,7 @@ scripts/netns.sh node src/cli.ts run \
   --profile "$profile" --manifest "$manifest" --manifest-sha256 "$manifest_sha"
 ```
 
-The runner starts the program with a fresh environment built from the startup settings. Add `--case` for a targeted trial or `--receipts` to keep local packet transcripts in a new private directory. The default runs every case for the role three times. For each trial, the REG_NGP cases also run a fresh control without a stimulus.
+The runner starts the program with a fresh environment built from the startup settings. Add `--case` for a targeted trial or `--receipts` to keep local packet transcripts in a new private directory. The default runs every case for the role three times. Each REG_NGP and KEEPALIVE response trial also runs a fresh no-stimulus control. The REG1 registration-floor trials use a fresh immediate-data control.
 
 To export a full run, add `--repository https://github.com/OWNER/REPOSITORY --output results.json`. The output includes the Git commit of the test checkout. The `tests.spec` field is the SHA-256 digest of `spec/registry/requirements.json`. The export also writes `results.json.sha256`, which contains the checksum of `results.json` in `sha256sum` format.
 
@@ -35,13 +35,14 @@ To export a full run, add `--repository https://github.com/OWNER/REPOSITORY --ou
 
 The result file contains one sorted row per program, role, and rule. Each row uses three trials per case. A case passes if all trials pass and fails if all fail. If the trials of a case disagree, or the evidence that the setup worked is missing, the case is inconclusive. A rule fails if any applicable verdict case fails, passes if every applicable verdict case passes, and is inconclusive otherwise. Each applicable formatting pair contributes one verdict. If trials within either arm disagree, the pair is inconclusive. If a failure concerns only one rule, the other rules in that case are inconclusive.
 
-A missing row means the rule had no applicable verdict or its program has no verified result. The weekly artifact lists those programs under `not_run` in `reuse.json`. The result file omits observations, trace bytes, receipts, and diagnostic text.
+A missing row means the rule had no applicable verdict or its program has no verified result. The weekly artifact lists those programs under `not_run` in `reuse.json`. A trial marked `not testable` has no distinguishable wire signal for the condition under test. It leaves the rule inconclusive unless another case establishes a failure. The result file omits observations, trace bytes, receipts, and diagnostic text.
 
 ## Coverage limits
 
 - ACK-01 and ACK-05 cannot show how repeats are counted if the receiver sends no batch to inspect. Checking ordering requires more than one observed ACK entry.
-- KA-02 cannot pass overall because the bare and bare-padded replies cannot be matched to the stimulus. Timestamped controls can identify their replies.
-- TMO-01 and TMO-05 cannot show that a link is a member after REG1 alone if the receiver needs REG2 before it forwards data.
+- KA-02 attributes a same-link reply with the probe timestamp or a quiet no-stimulus control. Unsolicited traffic can make an untagged reply untestable. Silence without a reply deadline is inconclusive.
+- TMO-01 and TMO-05 need a forwarding or link ACK witness to test membership after REG1 alone. A path observable only after REG2 makes the REG1-only case untestable. The TMO-05 cases cover the registration floor.
+- TMO-03 looks up the group after a 16-second observation with KEEPALIVE refreshes. This covers a ten-second expiry with a five-second cleanup interval. Longer cleanup intervals can escape that window.
 - OPS-02 exercises IPv4 payload sizes.
 - ACK-04, EXT-03, KA-04, KA-05, REG-15, SEC-04, and SEC-05 have observation-only cases.
 
