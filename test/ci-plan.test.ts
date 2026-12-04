@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { plan } from '../scripts/ci-plan.ts';
 
 test('build planning keeps both roles together and rejects a different source pin', async () => {
@@ -36,4 +37,14 @@ test('build planning keeps both roles together and rejects a different source pi
   } finally {
     await rm(root, { force: true, recursive: true });
   }
+});
+
+test('the weekly plan gives the GStreamer build a dedicated shard', async () => {
+  const root = fileURLToPath(new URL('../programs/', import.meta.url));
+  const shards = await plan(root);
+  assert.equal(shards.length, 5);
+  assert.deepEqual(shards[4], { shard: 5, programs: ['ARV-Live_gst-plugin-srtla'] });
+  const programs = shards.flatMap((shard) => shard.programs).sort();
+  assert.deepEqual(programs, (await plan(root, 1))[0].programs.toSorted());
+  assert.ok(programs.includes('rainmanjam_polyemesis'));
 });

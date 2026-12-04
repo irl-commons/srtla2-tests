@@ -145,8 +145,9 @@ async function runShard(indexPath: string, output: string, expected: string[]): 
   async function worker() {
     while (cursor < profiles.length) {
       const { id, role, commit, args } = profiles[cursor++];
-      const { stdout, stderr } = await exec('docker', args, { maxBuffer: 1024 * 1024 });
-      if (stderr) process.stderr.write(stderr);
+      const trial = exec('docker', args, { maxBuffer: 1024 * 1024 });
+      trial.child.stderr?.pipe(process.stderr, { end: false });
+      const { stdout } = await trial;
       const report: { result: Results; coverage: ProfileCoverage } = JSON.parse(stdout);
       const { tests, results } = report.result;
       if (

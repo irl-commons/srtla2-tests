@@ -42,6 +42,7 @@ jobs:
       shard_2: ${{ steps.run.outputs.shard_2 }}
       shard_3: ${{ steps.run.outputs.shard_3 }}
       shard_4: ${{ steps.run.outputs.shard_4 }}
+      shard_5: ${{ steps.run.outputs.shard_5 }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -86,6 +87,7 @@ jobs:
           SHARD_2: ${{ needs.conformance.outputs.shard_2 }}
           SHARD_3: ${{ needs.conformance.outputs.shard_3 }}
           SHARD_4: ${{ needs.conformance.outputs.shard_4 }}
+          SHARD_5: ${{ needs.conformance.outputs.shard_5 }}
         run: |
           set -euo pipefail
           node -e 'console.log(JSON.parse(process.env.MATRIX).include.map(group => group.shard).join("\n"))' > "$RUNNER_TEMP/shard-ids"

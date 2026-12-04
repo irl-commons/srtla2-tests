@@ -55,4 +55,4 @@ The workflow runs each built program in its runtime image in an isolated Docker 
 
 The host runner receives the verified result rows over stdout and writes the result file outside the program container. The shard jobs pass checksum-protected result rows to the final job, which uploads the merged result file and its checksum. See [GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#administrative-privileges) and [Docker's isolated network](https://docs.docker.com/engine/network/drivers/none/).
 
-Allow more than 80 minutes for a weekly run on four hosted Linux runners. Each shard runs at most two profiles at once. Trials with an event-loop delay over 50 ms are inconclusive.
+Allow more than 80 minutes for a weekly run on five hosted Linux runners. Each shard runs at most two profiles at once. Trials with an event-loop delay over 50 ms are inconclusive.
