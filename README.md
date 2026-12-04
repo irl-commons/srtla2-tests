@@ -2,6 +2,8 @@
 
 This suite checks observable sender and receiver behavior against the frozen SRTLA2 v5.3 rules. It starts a fresh process for each trial, uses IPv4 loopback, and sends synthetic SRT and SRTLA2 datagrams.
 
+SRTLA was created by the [BELABOX project](https://github.com/BELABOX/srtla).
+
 ## Checks
 
 Use the Node.js 26 version named in `.node-version`. The runner executes TypeScript directly with no runtime dependencies. Run `node --test` to run the fixture, mutation, and result checks. To run the static check, use `npm ci --ignore-scripts` followed by `npm run typecheck`. Run `node src/cli.ts list` to see case IDs, roles, and rule IDs.
