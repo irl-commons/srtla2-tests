@@ -8,6 +8,36 @@ node programs/build.ts BELABOX_srtla --key
 node programs/heads.ts
 ```
 
+## Add a program
+
+Use [the BELABOX recipe](BELABOX_srtla/) as an example. Create `programs/<name>/` and use the directory name as the program ID.
+
+1. In `programs/<name>/program.json`, set the public Git `source`, full 40-character `commit`, licence, and `toolchain`. Choose an `image_target` defined in `programs/Dockerfile`. List the supported roles in `role`. In `profiles`, map each role to its startup file and its artifact path under `/out`. Add the same ID, comma-separated roles, and commit to `spec/program-ids.txt`. The weekly planner (`scripts/ci-plan.ts`) finds your program through its `program.json`.
+2. In `programs/<name>/build.sh`, build from the checked-out source and write the artifacts to the declared paths under `/out`. List patches as `{ "file": "name.patch" }` entries in `program.json` and keep them in the program directory. Before running `build.sh`, `programs/build-in-container.ts` checks the hashes in `source_locks` and any `submodules` pins, then applies the patches. Use `{}` when there are no source locks and `[]` when there are no patches.
+3. Add `start.sender.json`, `start.receiver.json`, or both. Set `argv` and the expected `udp_bind` ports. Use the artifact, address, and port placeholders in `programs/launch.ts`. If the program needs environment variables or a generated config file at startup, put them in the profile.
+
+Run the build and trials from the repository root as a non-root user with Docker access. Set `program` to the new ID and `OWNER/REPOSITORY` to your GitHub test repository. `programs/build.ts` checks UDP binds and writes the build index. `scripts/ci-run.ts` then tests the listed roles from that index and writes a local result shard with a checksum.
+
+```sh
+program=YOUR_PROGRAM_ID
+out=$(mktemp -d)
+node programs/build.ts "$program" --out "$out/build"
+GITHUB_REPOSITORY=OWNER/REPOSITORY node scripts/ci-run.ts \
+  "$out/build/index.json" "$out/results" "$program"
+(cd "$out/results" && sha256sum --check shard.json.sha256)
+```
+
+Run the checks from `.github/workflows/checks.yml` and the [workflow upload gate](#workflow-check).
+
+```sh
+npm ci --ignore-scripts --no-audit --no-fund
+npm run typecheck
+node --test
+CONFORMANCE_NETNS_MODE=sudo scripts/netns.sh node scripts/namespace-probe.ts
+```
+
+In the PR, give the source URL, the commit and the roles. Explain why each patch is needed, and briefly summarize your local build and trial. Include the recipe, the profiles, your line in `spec/program-ids.txt`, and any required locks. Do not commit generated binaries or raw receipts.
+
 ## Builds and pins
 
 Each build fetches a pinned public source commit in a fresh container and checks the profile's UDP binds. The Dockerfile pins the base images, toolchains and Ubuntu package snapshot. The build verifies the source lock files and uses the committed dependency locks. Each patch is under the licence of the program it changes.
@@ -18,7 +48,7 @@ The build writes `<out>/index.json`. Its keys are program IDs. Each entry gives 
 
 ## Workflow check
 
-On GitHub Actions, the builder checks the current build job before building. It rejects standard artifact upload, cache-save and image-push steps in that job. Run the check locally with `node programs/check-workflow.ts .github/workflows/build.yml build-job`. Build outputs stay on the runner.
+On GitHub Actions, the builder checks the current build job before building. It rejects standard artifact upload, cache-save and image-push steps in that job. Run the check locally with `node programs/check-workflow.ts .github/workflows/weekly.yml conformance`. Build outputs stay on the runner.
 
 ## Start a profile
 

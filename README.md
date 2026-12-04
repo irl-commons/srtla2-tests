@@ -10,6 +10,8 @@ Use the Node.js 26 version named in `.node-version`. The runner executes TypeScr
 
 The cases are grouped by protocol topic in `src/cases/`. Each of the 68 registry rows has a verdict, an observation, or a documented limit of what the packets can show. The part of the specification in this repository contains the packet registry, requirement registry, test vectors, and the original checksum manifest. The program IDs, roles, and source commits used in result rows come from `spec/program-ids.txt`.
 
+See [Add a program to the tests](programs/README.md#add-a-program) for the recipe, the startup profiles, and the checks to run before you open a PR.
+
 ## Local trials
 
 On Linux with iproute2 and util-linux, use `scripts/netns.sh` to start the runner in a fresh network namespace. By default it uses unprivileged user namespaces. Set `CONFORMANCE_NETNS_MODE=sudo` to use a named network namespace when user namespaces are restricted. This mode needs passwordless sudo and switches back to the invoking user before it starts Node. Both modes use the existing sysctl settings.
