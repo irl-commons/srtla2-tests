@@ -1,0 +1,24 @@
+{
+  "name": "yannismate_srtla-rs",
+  "role": [
+    "receiver"
+  ],
+  "source": "https://github.com/yannismate/srtla-rs",
+  "commit": "a11a8c70f9a957c6d6e1a74551fd2e884c350236",
+  "licence": "MIT",
+  "image_target": "rust-srt",
+  "toolchain": {
+    "native": "Ubuntu Noble archive snapshot",
+    "rust": "1.75.0"
+  },
+  "patches": [],
+  "source_locks": {
+    "Cargo.lock": "031f7e4e5a9c515c96339b475e210f42763f4b1d070421d1d9b342800aae6bff"
+  },
+  "profiles": {
+    "receiver": {
+      "profile": "start.receiver.json",
+      "artifact": "bin/srtla_rec"
+    }
+  }
+}

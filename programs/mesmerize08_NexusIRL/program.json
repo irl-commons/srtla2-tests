@@ -1,0 +1,33 @@
+{
+  "name": "mesmerize08_NexusIRL",
+  "role": [
+    "receiver"
+  ],
+  "source": "https://github.com/mesmerize08/NexusIRL",
+  "commit": "c291e4ea14246a947fbff6b2ccd093edac7e15d0",
+  "licence": "MIT",
+  "image_target": "jvm",
+  "toolchain": {
+    "native": "Ubuntu Noble archive snapshot",
+    "gradle": "9.8.2",
+    "kotlin": "2.4.21",
+    "jdk": "21.0.13.1+2-1~24.04.1"
+  },
+  "patches": [
+    {
+      "file": "01-desktop-gradle.patch",
+      "why": "Configure only the JVM receiver modules so the build needs no Android SDK or phone plugins."
+    }
+  ],
+  "source_locks": {
+    "gradle/libs.versions.toml": "7a00e05fe7fd5f44372211dfcd037b9be5bb538e32c7a17e52c0e69e6d2fdb53",
+    "gradle/wrapper/gradle-wrapper.properties": "e0d27453fe160994494367df980512caf19cd4668848d79f349ee169b66a877b",
+    "gradle/wrapper/gradle-wrapper.jar": "ad16bca46cb71bb5887c546860d93992aeee35c1fdaf4a242b0a612375d937e0"
+  },
+  "profiles": {
+    "receiver": {
+      "profile": "start.receiver.json",
+      "artifact": "app/bin/srtla-receiver"
+    }
+  }
+}

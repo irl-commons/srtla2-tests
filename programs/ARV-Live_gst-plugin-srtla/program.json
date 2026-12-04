@@ -1,0 +1,24 @@
+{
+  "name": "ARV-Live_gst-plugin-srtla",
+  "role": [
+    "sender"
+  ],
+  "source": "https://github.com/ARV-Live/gst-plugin-srtla",
+  "commit": "930eea3b4178b04ee4ce50cf865f09599433a778",
+  "licence": "MIT OR Apache-2.0",
+  "image_target": "gst",
+  "toolchain": {
+    "native": "Ubuntu Noble archive snapshot",
+    "rust": "1.97.1"
+  },
+  "patches": [],
+  "source_locks": {
+    "Cargo.lock": "ed2d0aa4148933f0985c9339fe61a7bce8cf9a57ee5e3e4b5dde13dc5db78cbb"
+  },
+  "profiles": {
+    "sender": {
+      "profile": "start.sender.json",
+      "artifact": "lib/libgstsrtla.so"
+    }
+  }
+}

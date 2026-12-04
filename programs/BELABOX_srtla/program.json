@@ -1,0 +1,26 @@
+{
+  "name": "BELABOX_srtla",
+  "role": [
+    "receiver",
+    "sender"
+  ],
+  "source": "https://github.com/BELABOX/srtla",
+  "commit": "37862da3d0c13b46956efd3f88877053293d97d6",
+  "licence": "AGPL-3.0-or-later",
+  "image_target": "base",
+  "toolchain": {
+    "native": "Ubuntu Noble archive snapshot"
+  },
+  "patches": [],
+  "source_locks": {},
+  "profiles": {
+    "receiver": {
+      "profile": "start.receiver.json",
+      "artifact": "bin/srtla_rec"
+    },
+    "sender": {
+      "profile": "start.sender.json",
+      "artifact": "bin/srtla_send"
+    }
+  }
+}

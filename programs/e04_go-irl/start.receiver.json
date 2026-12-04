@@ -1,0 +1,19 @@
+{
+  "argv": [
+    "{artifact_dir}/bin/e04_go-irl",
+    "-mode",
+    "server",
+    "-cli",
+    "-insecure",
+    "-srtla-port",
+    "{listen_port}",
+    "-srt-port",
+    "{endpoint_port}"
+  ],
+  "srt_endpoint": "internal",
+  "start_delay": 2,
+  "udp_bind": [
+    "{listen_port}",
+    "{endpoint_port}"
+  ]
+}

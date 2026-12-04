@@ -1,0 +1,13 @@
+{
+  "argv": [
+    "{artifact_dir}/app/bin/srtla-receiver",
+    "--srtla-port",
+    "{listen_port}",
+    "--srt-port",
+    "{endpoint_port}"
+  ],
+  "start_delay": 4,
+  "udp_bind": [
+    "{listen_port}"
+  ]
+}

@@ -1,0 +1,87 @@
+import type { Case, Status } from './oracle.ts';
+import type { Profile } from './profile.ts';
+import { cases as acknowledgmentsReceiver } from './cases/acknowledgments-receiver.ts';
+import { cases as acknowledgmentsSender } from './cases/acknowledgments-sender.ts';
+import { cases as errorsReceiver } from './cases/errors-receiver.ts';
+import { cases as errorsSender } from './cases/errors-sender.ts';
+import { cases as extensionsReceiver } from './cases/extensions-receiver.ts';
+import { cases as extensionsSender } from './cases/extensions-sender.ts';
+import { cases as formatReceiver } from './cases/format-receiver.ts';
+import { cases as formatSender } from './cases/format-sender.ts';
+import { cases as forwardingReceiver } from './cases/forwarding-receiver.ts';
+import { cases as forwardingSender } from './cases/forwarding-sender.ts';
+import { cases as keepaliveReceiver } from './cases/keepalive-receiver.ts';
+import { cases as keepaliveSender } from './cases/keepalive-sender.ts';
+import { cases as limitsReceiver } from './cases/limits-receiver.ts';
+import { cases as limitsSender } from './cases/limits-sender.ts';
+import { cases as payload } from './cases/payload.ts';
+import { cases as registrationReceiver } from './cases/registration-receiver.ts';
+import { cases as registrationSender } from './cases/registration-sender.ts';
+import { cases as timeoutsReceiver } from './cases/timeouts-receiver.ts';
+
+export const suite: readonly Case[] = [
+  ...acknowledgmentsReceiver,
+  ...acknowledgmentsSender,
+  ...errorsReceiver,
+  ...errorsSender,
+  ...extensionsReceiver,
+  ...extensionsSender,
+  ...formatReceiver,
+  ...formatSender,
+  ...forwardingReceiver,
+  ...forwardingSender,
+  ...keepaliveReceiver,
+  ...keepaliveSender,
+  ...limitsReceiver,
+  ...limitsSender,
+  ...payload,
+  ...registrationReceiver,
+  ...registrationSender,
+  ...timeoutsReceiver,
+];
+
+export const unobservable = {
+  'ACK-04':
+    'Loss accounting is internal. A REG2 retry may reveal a rejoin, but the wire does not establish that the missing partial ACK caused it.',
+  'REG-04':
+    'Sender IDs can reveal repeats, but their values alone cannot establish that a cryptographic source produced them.',
+  'REG-13':
+    'Receiver IDs can reveal repeats, but their values alone cannot establish that a cryptographic source produced them.',
+  'EXT-01': 'Wire replies cannot establish which checks precede an internal read of statistics.',
+  'EXT-03': 'There is no required wire signal that a sender computed RTT from a particular reply.',
+  'SEC-01':
+    'Captured stdout or stderr can expose a readable group ID. Silence cannot cover other logging sinks, settings, or code paths.',
+  'SEC-02': 'Loopback response timings cannot establish constant-time comparison.',
+  'URI-01': 'No outside test. No approved sender startup command takes a URI.',
+  'URI-02': 'No outside test. No approved sender startup command takes a URI.',
+  'URI-03': 'No outside test. No approved sender startup command takes a URI.',
+  'URI-04': 'No outside test. No approved sender startup command takes a URI.',
+  'URI-05': 'No outside test. No approved sender startup command takes a URI.',
+};
+
+export const paddingPairs = {
+  'tx-reg3-padding': ['tx-bare-reg3', 'tx-padded-reg3'],
+  'tx-ngp-padding': ['tx-bare-ngp', 'tx-padded-ngp'],
+  'tx-keepalive-bare-liveness-padding': ['tx-live-keepalive-bare', 'tx-live-keepalive-bare-padded'],
+  'tx-keepalive-timestamp-liveness-padding': [
+    'tx-live-keepalive-timestamp',
+    'tx-live-keepalive-timestamp-padded',
+  ],
+} as const;
+
+export function caseApplies(test: Case, start: Pick<Profile, 'srt_endpoint' | 'srt_input'>): boolean {
+  return !test.external || (start.srt_endpoint !== 'internal' && start.srt_input !== 'internal');
+}
+
+export function paddingVerdict(bare: Status, padded: Status): Status {
+  if (bare === padded && (bare === 'passed' || bare === 'not applicable')) return bare;
+  if ((bare === 'passed' && padded === 'failed') || (bare === 'failed' && padded === 'passed'))
+    return 'failed';
+  return 'inconclusive';
+}
+
+export function paddingTrialVerdict(bare: readonly Status[], padded: readonly Status[]): Status {
+  const arms = [bare, padded];
+  if (arms.some((arm) => !arm.length || arm.some((status) => status !== arm[0]))) return 'inconclusive';
+  return paddingVerdict(bare[0], padded[0]);
+}

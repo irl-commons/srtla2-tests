@@ -1,0 +1,32 @@
+--- /dev/null
++++ b/cmd/srtla-plain/main.go
+@@ -0,0 +1,29 @@
++package main
++
++import (
++	"context"
++	"flag"
++	"log/slog"
++	"os"
++	"os/signal"
++	"syscall"
++
++	"github.com/rainmanjam/polyemesis/internal/srtla"
++)
++
++func main() {
++	listen := flag.String("listen", "127.0.0.1:5000", "UDP listen address")
++	upstream := flag.String("upstream", "127.0.0.1:6000", "UDP upstream address")
++	flag.Parse()
++
++	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
++	defer stop()
++
++	server := srtla.New(slog.Default(), srtla.Config{Listen: *listen, Upstream: *upstream})
++	if err := server.Start(); err != nil {
++		slog.Error("start receiver", "error", err)
++		os.Exit(1)
++	}
++	defer server.Stop()
++	<-ctx.Done()
++}

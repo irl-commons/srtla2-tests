@@ -1,0 +1,189 @@
+import { createSocket } from 'node:dgram';
+import type { RemoteInfo, Socket } from 'node:dgram';
+import { once } from 'node:events';
+import { performance } from 'node:perf_hooks';
+import { setTimeout as delay } from 'node:timers/promises';
+import { Inconclusive } from './oracle.ts';
+import type { Transport } from './oracle.ts';
+import { Packet } from './wire.ts';
+import type { Peer, Role } from './wire.ts';
+
+export const HOST = '127.0.0.1';
+export const LINK_HOSTS = ['127.0.0.2', '127.0.0.3'] as const;
+const LINK_NAMES = ['a', 'b'] as const;
+const MAX_CAPTURE_BYTES = 2 * 1024 * 1024;
+const MAX_CAPTURE_PACKETS = 4096;
+
+async function bind(address: string): Promise<Socket> {
+  const socket = createSocket('udp4');
+  socket.bind(0, address);
+  try {
+    await once(socket, 'listening');
+    return socket;
+  } catch (error) {
+    socket.close();
+    throw error;
+  }
+}
+
+async function freePort(): Promise<number> {
+  const socket = await bind(HOST);
+  const { port } = socket.address();
+  await new Promise<void>((resolve) => socket.close(resolve));
+  return port;
+}
+
+interface Datagram {
+  link: string;
+  data: Buffer;
+  peer: Peer;
+  received: number;
+}
+
+export class Loopback implements Transport {
+  private readonly role: Role;
+  private readonly start = performance.now() / 1000;
+  private readonly sockets = new Map<string, Socket>();
+  private readonly peers = new Map<string, Peer>();
+  private readonly senderPaths = new Map<string, string>();
+  private inbox: Datagram[] = [];
+  private outgoing = Promise.resolve();
+  private captureBytes = 0;
+  private capturePackets = 0;
+  private error: Inconclusive | undefined;
+  listenPort = 0;
+  inputPort = 0;
+  endpointPort = 0;
+
+  private constructor(role: Role) {
+    this.role = role;
+  }
+
+  static async open(role: Role, links: number): Promise<Loopback> {
+    const wire = new Loopback(role);
+    try {
+      if (role === 'receiver') {
+        for (const link of LINK_NAMES.slice(0, links)) await wire.addSocket(link);
+        wire.listenPort = await freePort();
+      } else {
+        wire.listenPort = (await wire.addSocket('wire')).address().port;
+      }
+      wire.endpointPort = (await wire.addSocket('endpoint')).address().port;
+      do {
+        wire.inputPort = await freePort();
+      } while (wire.inputPort === wire.listenPort);
+      return wire;
+    } catch (error) {
+      await wire.close();
+      throw error;
+    }
+  }
+
+  elapsed(): number {
+    return performance.now() / 1000 - this.start;
+  }
+
+  wallMillis(offset = 0): number {
+    return Date.now() + offset;
+  }
+
+  get hasQueued(): boolean {
+    return this.inbox.length > 0;
+  }
+
+  private route(peer: Peer): string {
+    const known = LINK_HOSTS.findIndex((host) => host === peer[0]);
+    const key = known >= 0 ? peer[0] : peer.join(':');
+    const seen = this.senderPaths.get(key);
+    if (seen) return seen;
+    const used = new Set(this.senderPaths.values());
+    const preferred = LINK_NAMES[known];
+    const label =
+      preferred && !used.has(preferred)
+        ? preferred
+        : (LINK_NAMES.find((link) => !used.has(link)) ?? `other-${used.size + 1}`);
+    this.senderPaths.set(key, label);
+    return label;
+  }
+
+  private accept(link: string, data: Buffer, source: RemoteInfo): void {
+    this.capturePackets++;
+    this.captureBytes += data.length;
+    if (this.captureBytes > MAX_CAPTURE_BYTES || this.capturePackets > MAX_CAPTURE_PACKETS) {
+      this.error ??= new Inconclusive('Trial capture limit reached');
+      return;
+    }
+    if (!source.address.startsWith('127.')) {
+      this.error ??= new Inconclusive('Packet source outside IPv4 loopback');
+      return;
+    }
+    const peer: Peer = [source.address, source.port];
+    const name = link === 'wire' ? this.route(peer) : link;
+    this.peers.set(name, peer);
+    this.inbox.push({ link: name, data, peer, received: this.elapsed() });
+  }
+
+  private async addSocket(link: string, address = HOST): Promise<Socket> {
+    const socket = await bind(address);
+    this.sockets.set(link, socket);
+    socket.on('error', () => {
+      this.error ??= new Inconclusive('Loopback socket error');
+    });
+    if (link !== 'alternate') socket.on('message', (data, address) => this.accept(link, data, address));
+    return socket;
+  }
+
+  send(link: string, data: Buffer, peer: Peer | null): void {
+    const knownPeer = this.peers.get(link);
+    this.outgoing = this.outgoing
+      .then(async () => {
+        let socket: Socket | undefined;
+        let target: Peer | undefined;
+        if (this.role === 'receiver') {
+          socket = this.sockets.get(link);
+          if (!socket && /^extra-\d+$/.test(link)) socket = await this.addSocket(link);
+          if (!socket && /^ip-path-[1-8]$/.test(link)) {
+            socket = await this.addSocket(link, `127.0.0.${Number(link.slice(8)) + 3}`);
+          }
+          target = link === 'endpoint' ? (peer ?? knownPeer) : [HOST, this.listenPort];
+        } else if (link === 'endpoint') {
+          socket = this.sockets.get(link);
+          target = [HOST, this.inputPort];
+        } else if (link === 'alternate') {
+          socket = this.sockets.get(link) ?? (await this.addSocket(link));
+          target = peer ?? undefined;
+        } else {
+          socket = this.sockets.get('wire');
+          target = peer ?? knownPeer;
+        }
+        if (!socket || !target || !target[0].startsWith('127.')) {
+          throw new Inconclusive('No IPv4 loopback peer');
+        }
+        await new Promise<void>((resolve, reject) => {
+          socket!.send(data, target![1], target![0], (error) => (error ? reject(error) : resolve()));
+        });
+      })
+      .catch((error) => {
+        this.error ??= error instanceof Inconclusive ? error : new Inconclusive('Loopback send failed');
+      });
+  }
+
+  async read(_step: string, seconds: number): Promise<Packet[]> {
+    const started = this.elapsed();
+    await this.outgoing;
+    await delay(Math.max(0, Math.round((started + seconds - this.elapsed()) * 1000)));
+    if (this.error) throw this.error;
+    const queued = this.inbox;
+    this.inbox = [];
+    return queued.map(
+      ({ link, data, peer, received }) => new Packet(link, data, Math.max(0, received - started), peer),
+    );
+  }
+
+  async close(): Promise<void> {
+    await this.outgoing;
+    await Promise.all(
+      [...this.sockets.values()].map((socket) => new Promise<void>((resolve) => socket.close(resolve))),
+    );
+  }
+}

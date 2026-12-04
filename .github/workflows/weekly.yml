@@ -1,0 +1,111 @@
+name: Weekly conformance
+on:
+  schedule:
+    - cron: '17 4 * * 2'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: weekly-conformance
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - id: plan
+        run: |
+          matrix=$(node scripts/ci-plan.ts programs)
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+  conformance:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    outputs:
+      shard_1: ${{ steps.run.outputs.shard_1 }}
+      shard_2: ${{ steps.run.outputs.shard_2 }}
+      shard_3: ${{ steps.run.outputs.shard_3 }}
+      shard_4: ${{ steps.run.outputs.shard_4 }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Build and test the pinned programs
+        id: run
+        env:
+          SHARD_PROGRAMS: ${{ toJSON(matrix.programs) }}
+          SHARD_ID: ${{ matrix.shard }}
+        run: |
+          set -euo pipefail
+          node -e 'console.log(JSON.parse(process.env.SHARD_PROGRAMS).join("\n"))' > "$RUNNER_TEMP/program-ids"
+          mapfile -t ids < "$RUNNER_TEMP/program-ids"
+          build="$RUNNER_TEMP/program-builds-$SHARD_ID"
+          node programs/build.ts "${ids[@]}" --out "$build"
+          node scripts/ci-run.ts "$build/index.json" "$RUNNER_TEMP/conformance-shard" "${ids[@]}"
+          result="$RUNNER_TEMP/conformance-shard/shard.json"
+          digest=$(cut -d' ' -f1 "$result.sha256")
+          encoded=$(base64 -w0 "$result")
+          printf 'shard_%s=%s:%s\n' "$SHARD_ID" "$digest" "$encoded" >> "$GITHUB_OUTPUT"
+
+  results:
+    needs: [plan, conformance]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Merge the verified result files
+        env:
+          MATRIX: ${{ needs.plan.outputs.matrix }}
+          SHARD_1: ${{ needs.conformance.outputs.shard_1 }}
+          SHARD_2: ${{ needs.conformance.outputs.shard_2 }}
+          SHARD_3: ${{ needs.conformance.outputs.shard_3 }}
+          SHARD_4: ${{ needs.conformance.outputs.shard_4 }}
+        run: |
+          set -euo pipefail
+          node -e 'console.log(JSON.parse(process.env.MATRIX).include.map(group => group.shard).join("\n"))' > "$RUNNER_TEMP/shard-ids"
+          mapfile -t ids < "$RUNNER_TEMP/shard-ids"
+          for id in "${ids[@]}"; do
+            var="SHARD_$id"
+            packed="${!var}"
+            test -n "$packed"
+            path="$RUNNER_TEMP/shard-$id/shard.json"
+            mkdir -p "$(dirname "$path")"
+            printf '%s' "${packed#*:}" | base64 --decode > "$path"
+            printf '%s  shard.json\n' "${packed%%:*}" > "$path.sha256"
+          done
+          node scripts/ci-merge.ts "$RUNNER_TEMP" results.json
+      - run: sha256sum --check results.json.sha256
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: conformance-results
+          path: |
+            results.json
+            results.json.sha256
+          if-no-files-found: error
+          retention-days: 28

@@ -1,0 +1,25 @@
+{
+  "name": "CERALIVE_srtla-send-rs",
+  "role": [
+    "sender"
+  ],
+  "source": "https://github.com/CERALIVE/srtla-send-rs",
+  "commit": "c8d5df937894eff38731f12eb8827e168db961d7",
+  "licence": "MIT",
+  "image_target": "rust",
+  "toolchain": {
+    "native": "Ubuntu Noble archive snapshot",
+    "rust": "nightly-2026-06-12"
+  },
+  "patches": [],
+  "source_locks": {
+    "Cargo.lock": "51bedf213473a9312eb6f08d74ba2e7e36c86b03cca928ae899c733af414aba8",
+    "rust-toolchain.toml": "b9111814385df374f8d6253ed296ea284131b8c4ca2ef18d51974f97b79e4796"
+  },
+  "profiles": {
+    "sender": {
+      "profile": "start.sender.json",
+      "artifact": "bin/srtla_send"
+    }
+  }
+}

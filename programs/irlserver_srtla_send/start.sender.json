@@ -1,0 +1,17 @@
+{
+  "argv": [
+    "{artifact_dir}/bin/srtla_send",
+    "--listen-addr",
+    "{host}",
+    "{input_port}",
+    "{host}",
+    "{listen_port}",
+    "{links_file}"
+  ],
+  "files": {
+    "links.txt": "{link_lines}\n"
+  },
+  "udp_bind": [
+    "{input_port}"
+  ]
+}

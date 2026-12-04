@@ -1,0 +1,20 @@
+{
+  "argv": [
+    "{artifact_dir}/bin/srtla_rec",
+    "{listen_port}",
+    "srt://{host}:{endpoint_port}"
+  ],
+  "udp_bind": [
+    "{listen_port}"
+  ],
+  "bind_peer": {
+    "argv": [
+      "srt-live-transmit",
+      "srt://{host}:{endpoint_port}?mode=listener",
+      "file://con"
+    ],
+    "udp_bind": [
+      "{endpoint_port}"
+    ]
+  }
+}

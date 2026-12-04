@@ -1,0 +1,29 @@
+{
+  "name": "voila-voila-dev_freewheel",
+  "role": [
+    "receiver",
+    "sender"
+  ],
+  "source": "https://github.com/voila-voila-dev/freewheel",
+  "commit": "b7edf64e66d1e2f1edacb8f97106bc33c49c3c72",
+  "licence": "MIT",
+  "image_target": "rust",
+  "toolchain": {
+    "native": "Ubuntu Noble archive snapshot",
+    "rust": "1.94.0"
+  },
+  "patches": [],
+  "source_locks": {
+    "Cargo.lock": "abac849f379ae95a77cb644c84b156dd8439ebb14d187c1efdd4959851787524"
+  },
+  "profiles": {
+    "receiver": {
+      "profile": "start.receiver.json",
+      "artifact": "bin/bonding-receiver"
+    },
+    "sender": {
+      "profile": "start.sender.json",
+      "artifact": "bin/bonding-sender"
+    }
+  }
+}

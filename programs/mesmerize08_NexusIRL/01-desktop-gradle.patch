@@ -1,0 +1,51 @@
+--- a/settings.gradle.kts
++++ b/settings.gradle.kts
+@@ -1,6 +1,5 @@
+ pluginManagement {
+     repositories {
+-        google()
+         mavenCentral()
+         gradlePluginPortal()
+     }
+@@ -9,30 +8,14 @@
+ dependencyResolutionManagement {
+     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+     repositories {
+-        google()
+         mavenCentral()
+     }
+ }
+ 
+ rootProject.name = "nexusirl"
+-
+-// The modules of docs/PORT_PLAN.md §3, each added when its phase (§5) started, plus desktop tools.
+-include(":app")
+-include(":core:codable")
++rootProject.buildFileName = "desktop.gradle.kts"
+ include(":core:clock")
+-include(":core:secrets")
+-include(":core:websocket")
+-include(":settings")
+-include(":effects")
+-include(":chat")
+-include(":remotecontrol")
+-include(":moblink")
+-include(":obs")
+ include(":media:mux")
++include(":transport:abr")
+ include(":transport:srt")
+-include(":transport:abr")
+-include(":transport:rtmp")
+-include(":tools:push")
+-include(":media:pipeline")
+-include(":net")
+ include(":tools:srtla-receiver")
+--- /dev/null
++++ b/desktop.gradle.kts
+@@ -0,0 +1,6 @@
++subprojects {
++    dependencyLocking {
++        lockAllConfigurations()
++        lockMode.set(LockMode.STRICT)
++    }
++}

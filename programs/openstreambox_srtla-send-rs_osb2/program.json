@@ -1,0 +1,25 @@
+{
+  "name": "openstreambox_srtla-send-rs_osb2",
+  "role": [
+    "sender"
+  ],
+  "source": "https://github.com/openstreambox/srtla-send-rs",
+  "commit": "2cf38b809570f676c5423066e8a0e4d634edda8b",
+  "licence": "MIT",
+  "image_target": "rust",
+  "toolchain": {
+    "native": "Ubuntu Noble archive snapshot",
+    "rust": "nightly-2026-06-12"
+  },
+  "patches": [],
+  "source_locks": {
+    "Cargo.lock": "0f16e23c8d8bd8291980012c9b578da8b17881134da7f9c9568e4490c81abbbf",
+    "rust-toolchain.toml": "b9111814385df374f8d6253ed296ea284131b8c4ca2ef18d51974f97b79e4796"
+  },
+  "profiles": {
+    "sender": {
+      "profile": "start.sender.json",
+      "artifact": "bin/srtla_send"
+    }
+  }
+}

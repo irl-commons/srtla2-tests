@@ -1,0 +1,30 @@
+{
+  "name": "rainmanjam_polyemesis",
+  "role": [
+    "receiver"
+  ],
+  "source": "https://github.com/rainmanjam/polyemesis",
+  "commit": "5618b3ba63279e79bab457d774b1581ab8162cd2",
+  "licence": "MIT",
+  "image_target": "go",
+  "toolchain": {
+    "native": "Ubuntu Noble archive snapshot",
+    "go": "1.27.4"
+  },
+  "patches": [
+    {
+      "file": "01-standalone-receiver.patch",
+      "why": "Build a standalone CLI around the in-tree receiver package for the pinned profile."
+    }
+  ],
+  "source_locks": {
+    "go.mod": "497d377761c66bca81630599fd69378a38efc20714cade4050093fd3cd491203",
+    "go.sum": "b062832b9a568f550a2b5c1d6e16b0309e2d9c2269cdac247071805d43081f88"
+  },
+  "profiles": {
+    "receiver": {
+      "profile": "start.receiver.json",
+      "artifact": "bin/polyemesis-srtla"
+    }
+  }
+}

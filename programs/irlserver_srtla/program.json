@@ -1,0 +1,26 @@
+{
+  "name": "irlserver_srtla",
+  "role": [
+    "receiver"
+  ],
+  "source": "https://github.com/irlserver/srtla",
+  "commit": "877dc16e36d3fef421f9cffd345b54a526020732",
+  "licence": "AGPL-3.0-or-later",
+  "image_target": "base",
+  "toolchain": {
+    "native": "Ubuntu Noble archive snapshot"
+  },
+  "patches": [],
+  "source_locks": {
+    ".gitmodules": "5dbc2ff08cc6f15ac4077efcfe16dc6cc97b72d205e7513e7f3a12a99e823415"
+  },
+  "profiles": {
+    "receiver": {
+      "profile": "start.receiver.json",
+      "artifact": "bin/srtla_rec"
+    }
+  },
+  "submodules": {
+    "deps/argparse": "9550b0a88c85120a0bf456af935eed2956c73340"
+  }
+}

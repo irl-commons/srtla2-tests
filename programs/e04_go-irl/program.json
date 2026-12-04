@@ -1,0 +1,30 @@
+{
+  "name": "e04_go-irl",
+  "role": [
+    "receiver"
+  ],
+  "source": "https://github.com/e04/go-irl",
+  "commit": "a0cbb260f66f08c23d672c5cd1d69a3ac560e053",
+  "licence": "AGPL-3.0-or-later",
+  "image_target": "go",
+  "toolchain": {
+    "native": "Ubuntu Noble archive snapshot",
+    "go": "1.27.4"
+  },
+  "patches": [
+    {
+      "file": "01-cli-embed.patch",
+      "why": "Supply the required embed file for the CLI-only receiver build."
+    }
+  ],
+  "source_locks": {
+    "go.mod": "14bc7e3d123334aacbe5c770255c8d8ed4dec941b4c354bb8066615e6a6c5236",
+    "go.sum": "b72e50d844ad5a50a7aa7722377ebfabd7e7203a0977cd8ca9ceeff57fb24880"
+  },
+  "profiles": {
+    "receiver": {
+      "profile": "start.receiver.json",
+      "artifact": "bin/e04_go-irl"
+    }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "argv": [
+    "{artifact_dir}/bin/mediamtx",
+    "{scratch}/mediamtx.yml"
+  ],
+  "srt_endpoint": "internal",
+  "start_delay": 2,
+  "files": {
+    "mediamtx.yml": "logLevel: error\napi: false\nmetrics: false\npprof: false\nplayback: false\nrtsp: false\nrtmp: false\nhls: false\nwebrtc: false\nmoq: false\nsrt: true\nsrtAddress: \"{host}:{endpoint_port}\"\nsrtla: true\nsrtlaAddress: \"{host}:{listen_port}\"\n"
+  },
+  "udp_bind": [
+    "{listen_port}",
+    "{endpoint_port}"
+  ]
+}

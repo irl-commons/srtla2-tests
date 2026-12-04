@@ -1,0 +1,34 @@
+{
+  "name": "thejoeejoee_mediamtx",
+  "role": [
+    "receiver"
+  ],
+  "source": "https://github.com/thejoeejoee/mediamtx",
+  "commit": "0e6b26620e8b0e9ebcf74ad5c644702d1c5be074",
+  "licence": "MIT",
+  "image_target": "go",
+  "toolchain": {
+    "native": "Ubuntu Noble archive snapshot",
+    "go": "1.27.4"
+  },
+  "patches": [
+    {
+      "file": "01-metrics-label-helper.patch",
+      "why": "Use the label formatter of this commit."
+    },
+    {
+      "file": "02-embed-files.patch",
+      "why": "Supply the generated version and HLS embed files for the receiver-only configuration."
+    }
+  ],
+  "source_locks": {
+    "go.mod": "7df813761454107985150eb693613916702757f1cf4137520b867956e4c4ca42",
+    "go.sum": "6c4ec16653dc48436cbac8992a46963e61c15cb37f8c8e7b4305fbf903e092fb"
+  },
+  "profiles": {
+    "receiver": {
+      "profile": "start.receiver.json",
+      "artifact": "bin/mediamtx"
+    }
+  }
+}

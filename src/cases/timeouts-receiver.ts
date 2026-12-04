@@ -1,0 +1,518 @@
+import type { Case, Script } from '../oracle.ts';
+import { require } from '../oracle.ts';
+import type { Packet, Vectors } from '../wire.ts';
+import {
+  LINK_ACK,
+  REG1,
+  REG2,
+  REG3,
+  REG_NGP,
+  header,
+  keepaliveResponse,
+  select,
+  shortResponse,
+  srtPacket,
+} from '../wire.ts';
+import {
+  add,
+  any,
+  array,
+  bytes,
+  enumerate,
+  equal,
+  firstMatch,
+  format,
+  has,
+  intersection,
+  iterable,
+  length,
+  max,
+  multiply,
+  range,
+  reversed,
+  round,
+  subtract,
+  toSet,
+  truth,
+} from '../operations.ts';
+import {
+  awaitTime,
+  create,
+  expectShort,
+  join,
+  numbers,
+  packetShape,
+  readTimed,
+  beforeLimit,
+  registerForTest,
+  probeForm,
+} from './fixtures.ts';
+
+const LIMIT = 4;
+const RULE = 'TMO-04';
+const REPLY_WINDOW = 3.7;
+const TIMING_MARGIN = 0.05;
+const CONTROL = 0.3;
+const LIMIT_2 = 10;
+const AGE = 3.6;
+const METHOD = 37376;
+const METHOD_NAME = 'reg1';
+const REG1_ONLY = true;
+const MEMBERSHIP_WINDOW = 0.85;
+const AGE_2 = 9.6;
+const METHOD_2 = 37377;
+const METHOD_NAME_2 = 'reg2';
+const REG1_ONLY_2 = false;
+const FORM = 'keepalive-bare';
+const SILENT = false;
+const REFRESH_AT = [2.55, 5.1, 7.65, 10.2];
+const MEMBERSHIP_AGE = 11;
+const FORM_2 = 'keepalive-timestamp';
+const FORM_3 = 'keepalive-bare-padded';
+const FORM_4 = 'keepalive-timestamp-padded';
+const FORM_5 = 'keepalive-extended';
+const FORM_6 = 'silence';
+const SILENT_2 = true;
+const INITIAL = Buffer.from('0000019100000000000000e60000000174657374', 'hex');
+
+function validOffer(packet: Packet, request: Buffer) {
+  return (
+    equal(length(packet.data), 258) &&
+    equal(packet.data.slice(0, 130), add(header(REG2), request.slice(2, 130)))
+  );
+}
+
+async function rxPending({ limit, rule }: { limit: number; rule: string }, s: Script, vectors: Vectors) {
+  let controlWorks;
+  const request = vectors['reg1'];
+  const sent = s.transport.elapsed();
+  s.send('a', request);
+  const offers = await readTimed(s, 'pending-offer', 1.4);
+  const match = firstMatch(
+    iterable(offers).filter(([at, p]) => equal(p.link, 'a') && validOffer(p, request)),
+    null,
+  );
+  require(match, 'a matching offer for the pending group', packetShape(
+    iterable(offers).map(([_, p]) => p),
+  ), { setup: true });
+  const [offered, group] = match;
+  const anchor = equal(rule, 'TMO-04') ? offered : sent;
+  const until = add(anchor, limit) - 0.35;
+  await s.read('pending-idle', max(0, subtract(until, s.transport.elapsed())));
+  const age = subtract(s.transport.elapsed(), anchor);
+  require(age < subtract(limit, TIMING_MARGIN), 'probe sent within the pending-group floor', age, {
+    setup: true,
+  });
+  s.send('a', group.data);
+  const response = await s.read('pending-join', REPLY_WINDOW);
+  const known = any(select(response, REG3, 'a', { rules: [rule] }).map((p) => shortResponse(p.data, REG3)));
+  const unknown = select(response, REG_NGP, 'a', { rules: [rule] });
+  const control = add(add(header(REG1), bytes(range(128, 256))), bytes(128));
+  s.send('b', control);
+  const freshOffers = await s.read('control-offer', 1.2);
+  const accepted = firstMatch(
+    iterable(freshOffers).filter((p) => equal(p.link, 'b') && validOffer(p, control)),
+    null,
+  );
+  controlWorks = false;
+  if (accepted) {
+    s.send('b', accepted.data);
+    controlWorks = any(
+      (await s.read('control-join', CONTROL)).map((p) => equal(p.link, 'b') && shortResponse(p.data, REG3)),
+    );
+  }
+  if (truth(known) && !truth(unknown)) {
+    return;
+  }
+  require(truth(controlWorks), 'a fresh registration succeeds after the pending probe', packetShape(
+    freshOffers,
+  ), { setup: true });
+  require(truth(known) || truth(unknown), 'a REG3 or REG_NGP for the pending group', packetShape(
+    response,
+  ), { setup: true });
+  require(truth(known) && !truth(unknown), 'the pending group still known', packetShape(response));
+}
+
+async function rxResponseTiming({ rule }: { rule: string }, s: Script, vectors: Vectors) {
+  let elapsed;
+  let heartbeat;
+  let packet;
+  async function probe(step: string, payload: Buffer, matches: (packet: Packet) => boolean) {
+    const start = s.transport.elapsed();
+    s.send('a', payload);
+    const packets = await readTimed(s, step, REPLY_WINDOW);
+    return firstMatch(
+      iterable(packets)
+        .filter(([at, p]) => equal(p.link, 'a') && truth(matches(p)))
+        .map(([at, p]) => [subtract(at, start), p] as const),
+      null,
+    );
+  }
+  const offered = await probe('reg1', vectors['reg1'], (p) => validOffer(p, vectors['reg1']));
+  require(offered, 'a matching offer to time or use for registration', [], { setup: true });
+  const joined = await probe('reg2', offered[1].data, (p) => shortResponse(p.data, REG3));
+  heartbeat = null;
+  if (truth(joined)) {
+    heartbeat = await probe('keepalive', vectors['keepalive-timestamp'], (p) => keepaliveResponse(p.data));
+  }
+  for (const [name, answer] of [
+    ['REG1', offered],
+    ['REG2', joined],
+    ['KEEPALIVE', heartbeat],
+  ] as const) {
+    if (answer !== null) {
+      [elapsed, packet] = answer;
+      packet.rules.add(rule);
+      beforeLimit(elapsed, 1, `an answer to ${name} within one second`);
+    }
+  }
+  require(truth(joined) && truth(heartbeat), 'an attributable answer to each type under test', {
+    REG1: true,
+    REG2: truth(joined),
+    KEEPALIVE: truth(heartbeat),
+  }, { setup: true });
+}
+
+async function timingWitness(s: Script, began: number, age: number) {
+  const elapsed = subtract(s.transport.elapsed(), began);
+  require(elapsed < add(age, 0.2), 'membership probe within its timing window', round(elapsed, 6), {
+    setup: true,
+  });
+  s.note(`membership probe at ${format(elapsed, '.3f')} s from registration stimulus`);
+}
+
+async function dataProbe(s: Script, link: string, step: string, start: number, rule: string | null = null) {
+  const sequences = array(range(start, add(start, 10)));
+  const payloads = new Set(iterable(sequences).map((seq) => srtPacket(seq)));
+  for (const seq of iterable(sequences)) {
+    s.send(link, srtPacket(seq));
+  }
+  const traffic = await s.read(step, MEMBERSHIP_WINDOW);
+  const witnesses = iterable(traffic).filter(
+    (p) =>
+      (equal(p.link, 'endpoint') && has(payloads, p.data)) ||
+      (equal(p.link, link) &&
+        equal(p.data.slice(0, 2), header(LINK_ACK)) &&
+        truth(intersection(toSet(numbers(p.data)), sequences))),
+  );
+  if (rule) {
+    for (const p of iterable(witnesses)) {
+      p.rules.add(rule);
+    }
+  }
+  return truth(witnesses);
+}
+
+async function healthyControl(s: Script, v: Vectors, reg1Only = false) {
+  const request = add(add(header(REG1), bytes(reversed(range(128)))), bytes(128));
+  const link = 'extra-0';
+  const group = await create(s, request, 'fresh-offer', link);
+  if (!truth(reg1Only)) {
+    s.send(link, group);
+    expectShort(await s.read('fresh-join', 0.45), link, REG3, [], { setup: true });
+  }
+  return await dataProbe(s, link, 'fresh-data', 700);
+}
+
+async function rejoinControl(s: Script, group: Buffer) {
+  s.send('a', group);
+  const replies = select(await s.read('rejoin', 0.45), REG3, 'a');
+  if (any(iterable(replies).map((p) => shortResponse(p.data, REG3)))) {
+    return await dataProbe(s, 'a', 'rejoined-data', 900);
+  }
+  return false;
+}
+
+async function rxRegistrationFloor(
+  {
+    age,
+    method,
+    methodName,
+    reg1Only,
+    rule,
+  }: { age: number; method: number; methodName: string; reg1Only: boolean; rule: string },
+  s: Script,
+  vectors: Vectors,
+) {
+  const [began, group] = await registerForTest(s, vectors, method);
+  await awaitTime(s, 'silence-since-registration', add(began, age));
+  await timingWitness(s, began, age);
+  const known = await dataProbe(s, 'a', 'floor-data', 500, rule);
+  const restored = !truth(reg1Only) && truth(await rejoinControl(s, group));
+  const control = await healthyControl(s, vectors, reg1Only);
+  require(truth(
+    control,
+  ), `data on an immediate ${methodName.toUpperCase()} control`, 'no data membership witness', {
+    setup: true,
+  });
+  if (!truth(known) && !truth(reg1Only)) {
+    require(truth(
+      restored,
+    ), 'same-path data restored by rejoining the original group', 'no same-group recovery witness', {
+      setup: true,
+    });
+  }
+  require(truth(
+    known,
+  ), 'membership after the registration-only silence', 'the delayed data got no forwarding or link ACK', {
+    setup: reg1Only,
+  });
+}
+
+async function rxLinkSibling(
+  { form, rule, silent }: { form: string; rule: string; silent: boolean },
+  s: Script,
+  vectors: Vectors,
+) {
+  let last;
+  let now;
+  const [began, group] = await registerForTest(s, vectors, REG2, { sameAddress: true });
+  await join(s, group, 'b');
+  last = began;
+  for (const [i, age] of enumerate(REFRESH_AT, 1)) {
+    await awaitTime(s, `wait-${i}`, add(began, age));
+    now = s.transport.elapsed();
+    require(subtract(now, last) < 3.8, 'refresh inside the four-second floor', subtract(now, last), {
+      setup: true,
+    });
+    last = now;
+    if (!truth(silent)) {
+      s.send('a', probeForm(s, vectors, form));
+    }
+    require(truth(
+      await dataProbe(s, 'b', `sibling-${i}`, multiply(100, i)),
+    ), 'a working sibling throughout', i, { setup: true });
+  }
+  await awaitTime(s, 'wait-final', add(began, MEMBERSHIP_AGE));
+  await timingWitness(s, began, MEMBERSHIP_AGE);
+  require(subtract(s.transport.elapsed(), last) <
+    3.8, 'final probe inside the last floor', 'late fixture', { setup: true });
+  const target = await dataProbe(s, 'a', 'target', 600, rule);
+  require(truth(
+    await dataProbe(s, 'b', 'sibling-final', 500),
+  ), 'original group still works on the sibling', 'no sibling data witness', { setup: true });
+  s.send('a', group);
+  expectShort(await s.read('rejoin', 0.45), 'a', REG3, [], { setup: true });
+  require(truth(
+    await dataProbe(s, 'a', 'restored', 800),
+  ), 'data path after same-group rejoin', 'no data after rejoin', { setup: true });
+  require(truth(await healthyControl(s, vectors)), 'a fresh valid registration and data path', [], {
+    setup: true,
+  });
+  if (truth(silent)) {
+    s.note(`Original link data after silence: ${target}`);
+  } else {
+    require(truth(target), `target still a member with ${form}`, 'only sibling data before rejoin');
+  }
+}
+
+async function rxGroupEndpoint(
+  { form, initial, rule, silent }: { form: string; initial: Buffer; rule: string; silent: boolean },
+  s: Script,
+  vectors: Vectors,
+) {
+  let last;
+  let now;
+  let payload: Buffer;
+  let traffic: Packet[];
+  const [_, group] = await registerForTest(s, vectors, REG2, { sameAddress: true });
+  s.send('a', initial);
+  const forwarded = select(await s.read('establish-endpoint', 0.4), null, 'endpoint').filter((p) =>
+    equal(p.data, initial),
+  );
+  require(truth(forwarded), 'a live original group socket at the endpoint', [], { setup: true });
+  const peer = forwarded[0].peer;
+  const began = s.transport.elapsed();
+  last = began;
+  for (const [i, age] of enumerate([0, ...REFRESH_AT])) {
+    await awaitTime(s, `wait-${i}`, add(began, age));
+    if (truth(i)) {
+      now = s.transport.elapsed();
+      require(subtract(now, last) < 3.8, 'refresh inside its floor', subtract(now, last), { setup: true });
+      last = now;
+      if (!truth(silent)) {
+        s.send('a', probeForm(s, vectors, form));
+      }
+    }
+    payload = srtPacket(add(440, i));
+    s.send('endpoint', payload, { peer: peer });
+    traffic = await s.read(`endpoint-${i}`, 0.4);
+    if (!truth(silent)) {
+      require(any(
+        iterable(traffic).map((p) => equal(p.link, 'a') && equal(p.data, payload)),
+      ), 'original SRT endpoint traffic throughout', i, { setup: true });
+    }
+  }
+  await awaitTime(s, 'wait-final', add(began, MEMBERSHIP_AGE));
+  await timingWitness(s, began, MEMBERSHIP_AGE);
+  require(subtract(s.transport.elapsed(), last) <
+    3.8, 'group probe inside the last floor', 'late fixture', { setup: true });
+  s.send('b', group);
+  traffic = select(await s.read('lookup', 0.8), null, 'b', { rules: [rule] });
+  const known = any(iterable(traffic).map((p) => shortResponse(p.data, REG3)));
+  const unknown = any(iterable(traffic).map((p) => shortResponse(p.data, REG_NGP)));
+  require(truth(await healthyControl(s, vectors)), 'a fresh valid registration and data path', [], {
+    setup: true,
+  });
+  if (truth(silent)) {
+    s.note(
+      `Original group after silence: ${truth(known) ? 'known' : truth(unknown) ? 'unknown' : 'unresolved'}`,
+    );
+    return;
+  }
+  require(!equal(known, unknown), 'an unambiguous original group lookup', packetShape(traffic), {
+    setup: true,
+  });
+  require(truth(known), `group still known with ${form}`, packetShape(traffic));
+}
+
+export const cases: readonly Case[] = [
+  {
+    name: 'rx-pending-4s',
+    role: 'receiver',
+    rules: ['TMO-04'],
+    play: (s, vectors) => rxPending({ limit: LIMIT, rule: RULE }, s, vectors),
+  },
+  {
+    name: 'rx-pending-10s',
+    role: 'receiver',
+    rules: ['TMO-06'],
+    play: (s, vectors) => rxPending({ limit: LIMIT_2, rule: 'TMO-06' }, s, vectors),
+  },
+  {
+    name: 'rx-control-response-time',
+    role: 'receiver',
+    rules: ['TMO-07'],
+    play: (s, vectors) => rxResponseTiming({ rule: 'TMO-07' }, s, vectors),
+  },
+  {
+    name: 'rx-new-reg1-4s',
+    role: 'receiver',
+    rules: ['TMO-01'],
+    play: (s, vectors) =>
+      rxRegistrationFloor(
+        { age: AGE, method: METHOD, methodName: METHOD_NAME, reg1Only: REG1_ONLY, rule: 'TMO-01' },
+        s,
+        vectors,
+      ),
+  },
+  {
+    name: 'rx-new-reg1-10s',
+    role: 'receiver',
+    rules: ['TMO-05'],
+    play: (s, vectors) =>
+      rxRegistrationFloor(
+        { age: AGE_2, method: METHOD, methodName: METHOD_NAME, reg1Only: REG1_ONLY, rule: 'TMO-05' },
+        s,
+        vectors,
+      ),
+  },
+  {
+    name: 'rx-new-reg2-4s',
+    role: 'receiver',
+    rules: ['TMO-01'],
+    play: (s, vectors) =>
+      rxRegistrationFloor(
+        { age: AGE, method: METHOD_2, methodName: METHOD_NAME_2, reg1Only: REG1_ONLY_2, rule: 'TMO-01' },
+        s,
+        vectors,
+      ),
+  },
+  {
+    name: 'rx-new-reg2-10s',
+    role: 'receiver',
+    rules: ['TMO-05'],
+    play: (s, vectors) =>
+      rxRegistrationFloor(
+        { age: AGE_2, method: METHOD_2, methodName: METHOD_NAME_2, reg1Only: REG1_ONLY_2, rule: 'TMO-05' },
+        s,
+        vectors,
+      ),
+  },
+  {
+    name: 'rx-sibling-keepalive-bare',
+    role: 'receiver',
+    rules: ['TMO-01'],
+    play: (s, vectors) => rxLinkSibling({ form: FORM, rule: 'TMO-01', silent: SILENT }, s, vectors),
+  },
+  {
+    name: 'rx-sibling-keepalive-timestamp',
+    role: 'receiver',
+    rules: ['TMO-01'],
+    play: (s, vectors) => rxLinkSibling({ form: FORM_2, rule: 'TMO-01', silent: SILENT }, s, vectors),
+  },
+  {
+    name: 'rx-sibling-keepalive-bare-padded',
+    role: 'receiver',
+    rules: ['TMO-01'],
+    play: (s, vectors) => rxLinkSibling({ form: FORM_3, rule: 'TMO-01', silent: SILENT }, s, vectors),
+  },
+  {
+    name: 'rx-sibling-keepalive-timestamp-padded',
+    role: 'receiver',
+    rules: ['TMO-01'],
+    play: (s, vectors) => rxLinkSibling({ form: FORM_4, rule: 'TMO-01', silent: SILENT }, s, vectors),
+  },
+  {
+    name: 'rx-sibling-keepalive-extended',
+    role: 'receiver',
+    rules: ['TMO-01'],
+    play: (s, vectors) => rxLinkSibling({ form: FORM_5, rule: 'TMO-01', silent: SILENT }, s, vectors),
+  },
+  {
+    name: 'rx-sibling-silence',
+    role: 'receiver',
+    rules: ['TMO-01'],
+    observe: true,
+    play: (s, vectors) => rxLinkSibling({ form: FORM_6, rule: 'TMO-01', silent: SILENT_2 }, s, vectors),
+  },
+  {
+    name: 'rx-endpoint-keepalive-bare',
+    role: 'receiver',
+    rules: ['TMO-03'],
+    external: true,
+    play: (s, vectors) =>
+      rxGroupEndpoint({ form: FORM, initial: INITIAL, rule: 'TMO-03', silent: SILENT }, s, vectors),
+  },
+  {
+    name: 'rx-endpoint-keepalive-timestamp',
+    role: 'receiver',
+    rules: ['TMO-03'],
+    external: true,
+    play: (s, vectors) =>
+      rxGroupEndpoint({ form: FORM_2, initial: INITIAL, rule: 'TMO-03', silent: SILENT }, s, vectors),
+  },
+  {
+    name: 'rx-endpoint-keepalive-bare-padded',
+    role: 'receiver',
+    rules: ['TMO-03'],
+    external: true,
+    play: (s, vectors) =>
+      rxGroupEndpoint({ form: FORM_3, initial: INITIAL, rule: 'TMO-03', silent: SILENT }, s, vectors),
+  },
+  {
+    name: 'rx-endpoint-keepalive-timestamp-padded',
+    role: 'receiver',
+    rules: ['TMO-03'],
+    external: true,
+    play: (s, vectors) =>
+      rxGroupEndpoint({ form: FORM_4, initial: INITIAL, rule: 'TMO-03', silent: SILENT }, s, vectors),
+  },
+  {
+    name: 'rx-endpoint-keepalive-extended',
+    role: 'receiver',
+    rules: ['TMO-03'],
+    external: true,
+    play: (s, vectors) =>
+      rxGroupEndpoint({ form: FORM_5, initial: INITIAL, rule: 'TMO-03', silent: SILENT }, s, vectors),
+  },
+  {
+    name: 'rx-endpoint-silence',
+    role: 'receiver',
+    rules: ['TMO-03'],
+    observe: true,
+    external: true,
+    play: (s, vectors) =>
+      rxGroupEndpoint({ form: FORM_6, initial: INITIAL, rule: 'TMO-03', silent: SILENT_2 }, s, vectors),
+  },
+];

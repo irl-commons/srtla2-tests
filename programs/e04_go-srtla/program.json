@@ -1,0 +1,24 @@
+{
+  "name": "e04_go-srtla",
+  "role": [
+    "receiver"
+  ],
+  "source": "https://github.com/e04/go-srtla",
+  "commit": "8a3b55ba562891ddc6d272cb015e136035bbffc8",
+  "licence": "AGPL-3.0-or-later",
+  "image_target": "go",
+  "toolchain": {
+    "native": "Ubuntu Noble archive snapshot",
+    "go": "1.27.4"
+  },
+  "patches": [],
+  "source_locks": {
+    "go.mod": "a848c1a6f241f85992240314a1cd80c51b2dba210a826ca223f11635713ce1b5"
+  },
+  "profiles": {
+    "receiver": {
+      "profile": "start.receiver.json",
+      "artifact": "bin/e04_go-srtla"
+    }
+  }
+}

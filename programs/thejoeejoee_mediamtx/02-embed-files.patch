@@ -1,0 +1,8 @@
+--- /dev/null
++++ b/internal/core/VERSION
+@@ -0,0 +1 @@
++0e6b26620e8b0e9ebcf74ad5c644702d1c5be074
+--- /dev/null
++++ b/internal/servers/hls/hls.min.js
+@@ -0,0 +1 @@
++/* HLS is disabled in this receiver profile. */

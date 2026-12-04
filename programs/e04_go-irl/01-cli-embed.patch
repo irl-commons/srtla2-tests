@@ -1,0 +1,4 @@
+--- /dev/null
++++ b/frontend/dist/index.html
+@@ -0,0 +1 @@
++<!doctype html><title>CLI build</title>

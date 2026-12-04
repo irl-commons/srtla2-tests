@@ -1,0 +1,11 @@
+{
+  "argv": [
+    "{artifact_dir}/bin/bonding-receiver",
+    "{listen_port}",
+    "{host}",
+    "{endpoint_port}"
+  ],
+  "udp_bind": [
+    "{listen_port}"
+  ]
+}

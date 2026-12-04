@@ -1,0 +1,546 @@
+[
+ {
+  "id": "ACK-01",
+  "level": "MUST",
+  "for": "receiver",
+  "section": "SRTLA ACK",
+  "outside_test": true,
+  "text": "A receiver MUST count each SRT data packet on the registered link it arrived on, including repeated and retransmitted packets."
+ },
+ {
+  "id": "ACK-02",
+  "level": "MUST",
+  "for": "receiver",
+  "section": "SRTLA ACK",
+  "outside_test": true,
+  "text": "A receiver MUST send an ACK on a link when it has counted 10 packets there since its last ACK, without waiting for another packet."
+ },
+ {
+  "id": "ACK-04",
+  "level": "SHOULD NOT",
+  "for": "sender",
+  "section": "SRTLA ACK",
+  "outside_test": false,
+  "text": "A sender SHOULD NOT react to a missing ACK for up to 9 packets as it does to an SRT NAK, or declare the link dead for it, because the receiver may be waiting for a full batch."
+ },
+ {
+  "id": "ACK-05",
+  "level": "MUST",
+  "for": "receiver",
+  "section": "SRTLA ACK",
+  "outside_test": true,
+  "text": "An ACK MUST hold one sequence number for each packet counted on its link since the last ACK on that link, with repeats."
+ },
+ {
+  "id": "ACK-06",
+  "level": "SHOULD",
+  "for": "receiver",
+  "section": "SRTLA ACK",
+  "outside_test": true,
+  "text": "A receiver SHOULD send this ACK within one second after it has counted the tenth packet."
+ },
+ {
+  "id": "ACK-07",
+  "level": "SHOULD",
+  "for": "receiver",
+  "section": "SRTLA ACK",
+  "outside_test": true,
+  "text": "An ACK SHOULD list its sequence numbers in order of arrival."
+ },
+ {
+  "id": "DATA-01",
+  "level": "SHOULD",
+  "for": "sender",
+  "section": "Data Transfer",
+  "outside_test": true,
+  "text": "A sender SHOULD send SRT datagrams only on registered links."
+ },
+ {
+  "id": "DATA-02",
+  "level": "MUST",
+  "for": "receiver",
+  "section": "Data Transfer",
+  "outside_test": true,
+  "text": "A receiver MUST forward each SRT datagram from a registered link to the SRT endpoint without changing its bytes, except that it can drop a repeated SRT NAK packet."
+ },
+ {
+  "id": "DATA-03",
+  "level": "MUST",
+  "for": "receiver",
+  "section": "Data Transfer",
+  "outside_test": true,
+  "text": "A receiver MUST send each SRT ACK packet from the SRT endpoint on all registered links of the group."
+ },
+ {
+  "id": "DATA-04",
+  "level": "MUST",
+  "for": "sender",
+  "section": "Data Transfer",
+  "outside_test": true,
+  "text": "A sender MUST forward SRT datagrams from the receiver to its SRT endpoint without changing their bytes, except that it can drop a repeated copy of an SRT control packet."
+ },
+ {
+  "id": "DATA-05",
+  "level": "MUST NOT",
+  "for": "sender",
+  "section": "Data Transfer",
+  "outside_test": true,
+  "text": "A sender MUST NOT pass an SRTLA2 ACK or KEEPALIVE to its SRT endpoint."
+ },
+ {
+  "id": "DATA-06",
+  "level": "SHOULD NOT",
+  "for": "receiver",
+  "section": "Data Transfer",
+  "outside_test": true,
+  "text": "A receiver SHOULD NOT change the bytes of an SRT datagram from the SRT endpoint."
+ },
+ {
+  "id": "DATA-07",
+  "level": "SHOULD NOT",
+  "for": "sender",
+  "section": "Data Transfer",
+  "outside_test": true,
+  "text": "A sender SHOULD NOT pass a REG2, REG3, REG_ERR or REG_NGP to its SRT endpoint either."
+ },
+ {
+  "id": "ERR-01",
+  "level": "MUST NOT",
+  "for": "receiver",
+  "section": "Errors and Unknown Packets",
+  "outside_test": true,
+  "text": "A receiver MUST NOT answer a datagram from an unknown address unless it is a REG1 or REG2 of 258 bytes."
+ },
+ {
+  "id": "ERR-02",
+  "level": "SHOULD",
+  "for": "receiver",
+  "section": "Errors and Unknown Packets",
+  "outside_test": true,
+  "text": "A receiver SHOULD drop a datagram that is shorter than 16 bytes and is not an SRTLA2 packet, because the SRT header alone has 16 bytes and a shorter datagram cannot be an SRT packet."
+ },
+ {
+  "id": "ERR-03",
+  "level": "SHOULD",
+  "for": "sender",
+  "section": "Errors and Unknown Packets",
+  "outside_test": true,
+  "text": "A sender that repeats REG1 or REG2 on a link SHOULD do so at most once per second."
+ },
+ {
+  "id": "EXT-01",
+  "level": "MUST",
+  "for": "receiver",
+  "section": "KEEPALIVE with link statistics",
+  "outside_test": false,
+  "text": "A receiver that reads the statistics in a KEEPALIVE MUST first check its length, magic number and version."
+ },
+ {
+  "id": "EXT-03",
+  "level": "SHOULD NOT",
+  "for": "sender",
+  "section": "KEEPALIVE from the receiver",
+  "outside_test": false,
+  "text": "A sender SHOULD NOT compute a round-trip time from a KEEPALIVE whose bytes 2 to 9 are all zero or are later than its own clock."
+ },
+ {
+  "id": "EXT-04",
+  "level": "MUST NOT",
+  "for": "both",
+  "section": "Adding an extension",
+  "outside_test": true,
+  "text": "A program MUST NOT send an SRTLA2 peer a packet of its own with a type from 0x9000 to 0x9FFF that this document does not list, unless the peer has shown that it understands the type."
+ },
+ {
+  "id": "FMT-01",
+  "level": "MUST NOT",
+  "for": "receiver",
+  "section": "REG1",
+  "outside_test": true,
+  "text": "A receiver MUST NOT create a group for a REG1 that is not 258 bytes long."
+ },
+ {
+  "id": "FMT-02",
+  "level": "MUST NOT",
+  "for": "receiver",
+  "section": "REG2",
+  "outside_test": true,
+  "text": "A receiver MUST NOT register a link for a REG2 with a UDP payload length other than 258 bytes, or answer it with REG3 if the address is not registered."
+ },
+ {
+  "id": "FMT-03",
+  "level": "MUST",
+  "for": "sender",
+  "section": "Classification",
+  "outside_test": true,
+  "text": "A sender MUST treat a REG3, REG_ERR or REG_NGP, or a KEEPALIVE of 2 or 10 bytes, that is padded with zero bytes to 32 bytes like the one without padding, in everything that concerns registration and whether a link is alive."
+ },
+ {
+  "id": "FMT-04",
+  "level": "MUST NOT",
+  "for": "receiver",
+  "section": "Classification",
+  "outside_test": true,
+  "text": "A receiver MUST NOT send REG_NAK."
+ },
+ {
+  "id": "FMT-05",
+  "level": "MUST",
+  "for": "receiver",
+  "section": "ACK",
+  "outside_test": true,
+  "text": "A receiver MUST set Reserved in an ACK to zero."
+ },
+ {
+  "id": "FMT-06",
+  "level": "MUST NOT",
+  "for": "receiver",
+  "section": "ACK",
+  "outside_test": true,
+  "text": "A receiver MUST NOT add padding to an ACK."
+ },
+ {
+  "id": "FMT-07",
+  "level": "MUST NOT",
+  "for": "receiver",
+  "section": "KEEPALIVE",
+  "outside_test": true,
+  "text": "A receiver MUST NOT act differently because the time stamp differs from its own clock."
+ },
+ {
+  "id": "FMT-08",
+  "level": "SHOULD NOT",
+  "for": "receiver",
+  "section": "REG2",
+  "outside_test": true,
+  "text": "A receiver SHOULD NOT send REG3 on a registered link for a REG2 with a UDP payload length other than 258 bytes."
+ },
+ {
+  "id": "KA-01",
+  "level": "MUST NOT",
+  "for": "sender",
+  "section": "Keepalive",
+  "outside_test": true,
+  "text": "A sender MUST NOT let 4 seconds pass on a registered link without sending an SRT datagram or a KEEPALIVE there."
+ },
+ {
+  "id": "KA-02",
+  "level": "MUST",
+  "for": "receiver",
+  "section": "Keepalive",
+  "outside_test": true,
+  "text": "A receiver MUST answer a KEEPALIVE of 2, 10, 32 or 38 bytes that arrives on a registered link, on that link."
+ },
+ {
+  "id": "KA-03",
+  "level": "SHOULD",
+  "for": "receiver",
+  "section": "Keepalive",
+  "outside_test": true,
+  "text": "The answer to a KEEPALIVE of 10, 32 or 38 bytes SHOULD start with the same first 10 bytes."
+ },
+ {
+  "id": "KA-04",
+  "level": "MUST",
+  "for": "sender",
+  "section": "Keepalive",
+  "outside_test": true,
+  "text": "A sender MUST recognize a KEEPALIVE of 2, 10, 32 or 38 bytes as a KEEPALIVE."
+ },
+ {
+  "id": "KA-05",
+  "level": "SHOULD",
+  "for": "sender",
+  "section": "Keepalive",
+  "outside_test": true,
+  "text": "A sender SHOULD send KEEPALIVE about once per second on a link that carries nothing else."
+ },
+ {
+  "id": "KA-06",
+  "level": "SHOULD",
+  "for": "sender",
+  "section": "Keepalive",
+  "outside_test": true,
+  "text": "A sender SHOULD take a KEEPALIVE of 2, 10, 32 or 38 bytes that the receiver sends on a registered link as a sign that the link works."
+ },
+ {
+  "id": "OPS-02",
+  "level": "MUST",
+  "for": "both",
+  "section": "Datagram size",
+  "outside_test": true,
+  "text": "A program MUST be able to pass on SRT datagrams of up to 1472 bytes over IPv4 and up to 1452 bytes over IPv6 in full."
+ },
+ {
+  "id": "REG-01",
+  "level": "MUST",
+  "for": "sender",
+  "section": "REG1",
+  "outside_test": true,
+  "text": "A sender MUST send REG1 with a length of exactly 258 bytes."
+ },
+ {
+  "id": "REG-02",
+  "level": "MUST",
+  "for": "sender",
+  "section": "Creating a group",
+  "outside_test": true,
+  "text": "A sender MUST ignore a REG2 from the receiver unless bytes 2 to 129 are a Sender ID that it sent for its current attempt to create a group, including probes sent before REG1 as part of that attempt."
+ },
+ {
+  "id": "REG-03",
+  "level": "MUST",
+  "for": "sender",
+  "section": "Creating a group",
+  "outside_test": true,
+  "text": "A sender MUST send the complete 256-byte group ID in each REG2 that adds a link."
+ },
+ {
+  "id": "REG-04",
+  "level": "SHOULD",
+  "for": "sender",
+  "section": "Creating a group",
+  "outside_test": false,
+  "text": "A sender SHOULD fill the Sender ID from a cryptographic random source."
+ },
+ {
+  "id": "REG-05",
+  "level": "MUST",
+  "for": "receiver",
+  "section": "Probing",
+  "outside_test": true,
+  "text": "A receiver MUST answer a REG2 that carries an unknown group ID and comes from an unregistered address with REG_NGP."
+ },
+ {
+  "id": "REG-06",
+  "level": "SHOULD",
+  "for": "sender",
+  "section": "Probing",
+  "outside_test": true,
+  "text": "A sender that has no registered link and no open REG1 SHOULD send REG1 on a link where REG_NGP answered its own REG2."
+ },
+ {
+  "id": "REG-07",
+  "level": "MUST",
+  "for": "receiver",
+  "section": "Receiver answers",
+  "outside_test": true,
+  "text": "A receiver MUST answer an accepted REG2 with REG3 to the address the REG2 came from."
+ },
+ {
+  "id": "REG-08",
+  "level": "MUST",
+  "for": "receiver",
+  "section": "Receiver answers",
+  "outside_test": true,
+  "text": "A receiver MUST answer a repeated REG2 from a link that is already in the same group with REG3."
+ },
+ {
+  "id": "REG-09",
+  "level": "SHOULD",
+  "for": "receiver",
+  "section": "Receiver answers",
+  "outside_test": true,
+  "text": "A receiver SHOULD answer REG1 from a registered address with REG_ERR."
+ },
+ {
+  "id": "REG-10",
+  "level": "SHOULD",
+  "for": "receiver",
+  "section": "Receiver answers",
+  "outside_test": true,
+  "text": "A receiver SHOULD answer REG2 for a group it knows, from an address that is registered in another group, with REG_ERR."
+ },
+ {
+  "id": "REG-11",
+  "level": "MUST NOT",
+  "for": "sender",
+  "section": "Receiver answers",
+  "outside_test": true,
+  "text": "A sender MUST NOT use a repeated REG2 in place of KEEPALIVE."
+ },
+ {
+  "id": "REG-12",
+  "level": "SHOULD",
+  "for": "sender",
+  "section": "Addresses and NAT",
+  "outside_test": true,
+  "text": "A sender that knows its group ID SHOULD send REG2 on a link before it sends SRT datagrams there again, if it has opened a new socket for the link, or if it has declared the link dead and received nothing on it since."
+ },
+ {
+  "id": "REG-13",
+  "level": "SHOULD",
+  "for": "receiver",
+  "section": "Creating a group",
+  "outside_test": false,
+  "text": "A receiver SHOULD fill the Receiver ID from a cryptographic random source."
+ },
+ {
+  "id": "REG-14",
+  "level": "SHOULD",
+  "for": "sender",
+  "section": "Creating a group",
+  "outside_test": true,
+  "text": "A sender SHOULD wait at least one second for an answer before it sends REG1 on another link."
+ },
+ {
+  "id": "REG-15",
+  "level": "SHOULD",
+  "for": "sender",
+  "section": "Creating a group",
+  "outside_test": true,
+  "text": "A sender SHOULD accept REG2 only on the link of its open REG1, because a late answer to a closed REG1 could replace a group that the sender already uses on its links."
+ },
+ {
+  "id": "REG-16",
+  "level": "MUST",
+  "for": "receiver",
+  "section": "Creating a group",
+  "outside_test": true,
+  "text": "A receiver that accepts a REG1 MUST answer with a REG2 that has the Sender ID of that REG1 in bytes 2 to 129."
+ },
+ {
+  "id": "REG-17",
+  "level": "SHOULD",
+  "for": "receiver",
+  "section": "Receiver answers",
+  "outside_test": true,
+  "text": "A receiver SHOULD accept at least 8 links in a group."
+ },
+ {
+  "id": "REG-18",
+  "level": "SHOULD",
+  "for": "sender",
+  "section": "Probing",
+  "outside_test": true,
+  "text": "A sender whose links are all dead SHOULD send REG2 with its group ID before it sends REG1."
+ },
+ {
+  "id": "SEC-01",
+  "level": "MUST NOT",
+  "for": "both",
+  "section": "Group ID",
+  "outside_test": false,
+  "text": "A program MUST NOT write the group ID to a log in readable form."
+ },
+ {
+  "id": "SEC-02",
+  "level": "SHOULD",
+  "for": "receiver",
+  "section": "Group ID",
+  "outside_test": false,
+  "text": "A receiver SHOULD compare the group ID in constant time, so that the time of the answer does not show how many bytes were right."
+ },
+ {
+  "id": "SEC-03",
+  "level": "SHOULD",
+  "for": "sender",
+  "section": "Injected packets",
+  "outside_test": true,
+  "text": "A sender SHOULD accept packets only from the address of the receiver."
+ },
+ {
+  "id": "SEC-04",
+  "level": "SHOULD",
+  "for": "receiver",
+  "section": "Exhaustion",
+  "outside_test": true,
+  "text": "A receiver SHOULD limit how many groups it keeps that have not carried an SRT data packet."
+ },
+ {
+  "id": "SEC-05",
+  "level": "MUST",
+  "for": "receiver",
+  "section": "Amplification",
+  "outside_test": true,
+  "text": "A receiver MUST limit the number of links in a group."
+ },
+ {
+  "id": "TMO-01",
+  "level": "MUST NOT",
+  "for": "receiver",
+  "section": "Timers and limits",
+  "outside_test": true,
+  "text": "A receiver MUST NOT remove a link for silence while an SRT datagram of 16 bytes or more, or a KEEPALIVE of 2, 10, 32 or 38 bytes, arrived on it less than 4 seconds ago, or in the first 4 seconds after the link was registered."
+ },
+ {
+  "id": "TMO-03",
+  "level": "MUST NOT",
+  "for": "receiver",
+  "section": "Timers and limits",
+  "outside_test": true,
+  "text": "A receiver MUST NOT remove a group for silence of its links while one of the links is kept by rule TMO-01."
+ },
+ {
+  "id": "TMO-04",
+  "level": "MUST NOT",
+  "for": "receiver",
+  "section": "Timers and limits",
+  "outside_test": true,
+  "text": "A receiver MUST NOT remove a pending group less than 4 seconds after it sent the REG2 for it, except to make room for another group or because the SRT endpoint is lost."
+ },
+ {
+  "id": "TMO-05",
+  "level": "SHOULD NOT",
+  "for": "receiver",
+  "section": "Timers and limits",
+  "outside_test": true,
+  "text": "A receiver SHOULD NOT remove a link for silence while an SRT datagram of 16 bytes or more, or a KEEPALIVE of 2, 10, 32 or 38 bytes, arrived on it less than 10 seconds ago, or in the first 10 seconds after the link was registered."
+ },
+ {
+  "id": "TMO-06",
+  "level": "SHOULD NOT",
+  "for": "receiver",
+  "section": "Timers and limits",
+  "outside_test": true,
+  "text": "A receiver SHOULD NOT remove a pending group less than 10 seconds after it accepted the REG1 for it, except to make room for another group or because the SRT endpoint is lost."
+ },
+ {
+  "id": "TMO-07",
+  "level": "SHOULD",
+  "for": "receiver",
+  "section": "Timers and limits",
+  "outside_test": true,
+  "text": "A receiver that answers a REG1, REG2 or KEEPALIVE SHOULD send the answer within one second after that packet arrived."
+ },
+ {
+  "id": "URI-01",
+  "level": "SHOULD",
+  "for": "sender",
+  "section": "Reading a URI",
+  "outside_test": true,
+  "text": "A sender that takes a URI SHOULD use port 5000 if the URI names no port."
+ },
+ {
+  "id": "URI-02",
+  "level": "SHOULD",
+  "for": "sender",
+  "section": "Reading a URI",
+  "outside_test": true,
+  "text": "A sender SHOULD ignore an option in the query whose name it does not know."
+ },
+ {
+  "id": "URI-03",
+  "level": "SHOULD",
+  "for": "sender",
+  "section": "Reading a URI",
+  "outside_test": true,
+  "text": "A sender SHOULD ignore a path in the URI and not use it, for example as the stream key."
+ },
+ {
+  "id": "URI-04",
+  "level": "SHOULD",
+  "for": "sender",
+  "section": "Reading a URI",
+  "outside_test": false,
+  "text": "A sender SHOULD tell the user the name, but not the value, of each option that it ignores, and that it ignores a path."
+ },
+ {
+  "id": "URI-05",
+  "level": "SHOULD NOT",
+  "for": "sender",
+  "section": "Reading a URI",
+  "outside_test": true,
+  "text": "A sender SHOULD NOT start an unencrypted stream if the URI has an option `passphrase`."
+ }
+]

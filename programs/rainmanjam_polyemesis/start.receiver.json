@@ -1,0 +1,12 @@
+{
+  "argv": [
+    "{artifact_dir}/bin/polyemesis-srtla",
+    "-listen",
+    "{host}:{listen_port}",
+    "-upstream",
+    "{host}:{endpoint_port}"
+  ],
+  "udp_bind": [
+    "{listen_port}"
+  ]
+}

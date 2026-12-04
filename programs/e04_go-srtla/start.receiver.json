@@ -1,0 +1,14 @@
+{
+  "argv": [
+    "{artifact_dir}/bin/e04_go-srtla",
+    "-srtla_port",
+    "{listen_port}",
+    "-srt_hostname",
+    "{host}",
+    "-srt_port",
+    "{endpoint_port}"
+  ],
+  "udp_bind": [
+    "{listen_port}"
+  ]
+}

@@ -1,0 +1,52 @@
+{
+  "protocol": "srtla2",
+  "schema": 1,
+  "document": "draft-pjeweb-srtla2-00",
+  "byte_order": "big-endian",
+  "classification": [
+    "A valid SRT datagram has at least 16 bytes, a valid SRTLA2 packet has a length from packets.",
+    "If byte 0 has its top bit clear, the datagram is SRT data.",
+    "Otherwise read bytes 0 and 1 as one 16-bit number.",
+    "If that number is listed in packets, the datagram is an SRTLA2 packet.",
+    "Otherwise the datagram is an SRT control packet."
+  ],
+  "padding": "A padded form is filled with zero bytes up to padded_length. Only a receiver pads REG3, REG_ERR and REG_NGP.",
+  "packets": [
+    {"type": "0x9000", "name": "KEEPALIVE", "direction": "both", "forms": [
+      {"form": "bare", "length": 2, "padded_length": 32, "fields": [
+        {"name": "Type", "offset": 0, "length": 2, "value": "0x9000"}]},
+      {"form": "timestamp", "length": 10, "padded_length": 32, "fields": [
+        {"name": "Type", "offset": 0, "length": 2, "value": "0x9000"},
+        {"name": "Timestamp", "offset": 2, "length": 8, "unit": "ms", "meaning": "private to the sender"}]},
+      {"form": "extended", "length": 38, "fields": [
+        {"name": "Type", "offset": 0, "length": 2, "value": "0x9000"},
+        {"name": "Timestamp", "offset": 2, "length": 8, "unit": "ms", "meaning": "private to the sender"},
+        {"name": "Magic", "offset": 10, "length": 2, "value": "0xC01F"},
+        {"name": "Version", "offset": 12, "length": 2, "value": "0x0001"},
+        {"name": "Connection ID", "offset": 14, "length": 4},
+        {"name": "Window", "offset": 18, "length": 4, "signed": true, "encoding": "two's complement", "unit": "packets / 1000"},
+        {"name": "In Flight", "offset": 22, "length": 4, "signed": true, "encoding": "two's complement", "unit": "packets"},
+        {"name": "RTT", "offset": 26, "length": 4, "unit": "ms"},
+        {"name": "NAK Count", "offset": 30, "length": 4},
+        {"name": "Bitrate", "offset": 34, "length": 4, "unit": "bytes/s"}]}]},
+    {"type": "0x9100", "name": "ACK", "direction": "receiver to sender", "forms": [
+      {"form": "list", "length": "4 + 4 * N", "min_n": 1, "max_n": 10, "usual_length": 44, "fields": [
+        {"name": "Type", "offset": 0, "length": 2, "value": "0x9100"},
+        {"name": "Reserved", "offset": 2, "length": 2, "value": "0x0000"},
+        {"name": "Sequence Number", "offset": 4, "length": 4, "repeat": "N", "top_bit": 0}]}]},
+    {"type": "0x9200", "name": "REG1", "direction": "sender to receiver", "forms": [
+      {"form": "only", "length": 258, "fields": [
+        {"name": "Type", "offset": 0, "length": 2, "value": "0x9200"},
+        {"name": "Sender ID", "offset": 2, "length": 128},
+        {"name": "Filler", "offset": 130, "length": 128, "meaning": "replaced by the receiver"}]}]},
+    {"type": "0x9201", "name": "REG2", "direction": "both", "forms": [
+      {"form": "only", "length": 258, "fields": [
+        {"name": "Type", "offset": 0, "length": 2, "value": "0x9201"},
+        {"name": "Sender ID", "offset": 2, "length": 128},
+        {"name": "Receiver ID", "offset": 130, "length": 128}]}]},
+    {"type": "0x9202", "name": "REG3", "direction": "receiver to sender", "forms": [{"form": "only", "length": 2, "padded_length": 32}]},
+    {"type": "0x9210", "name": "REG_ERR", "direction": "receiver to sender", "forms": [{"form": "only", "length": 2, "padded_length": 32}]},
+    {"type": "0x9211", "name": "REG_NGP", "direction": "receiver to sender", "forms": [{"form": "only", "length": 2, "padded_length": 32}]},
+    {"type": "0x9212", "name": "REG_NAK", "direction": "none", "reserved": true, "forms": []}
+  ]
+}

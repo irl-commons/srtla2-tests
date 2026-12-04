@@ -1,0 +1,24 @@
+{
+  "name": "irlserver_srtla_send",
+  "role": [
+    "sender"
+  ],
+  "source": "https://github.com/irlserver/srtla_send",
+  "commit": "9d67175499b85eb38037df116838f1116d1cf95a",
+  "licence": "MIT",
+  "image_target": "rust",
+  "toolchain": {
+    "native": "Ubuntu Noble archive snapshot",
+    "rust": "1.97.1"
+  },
+  "patches": [],
+  "source_locks": {
+    "Cargo.lock": "721edbc4fdadcec6a417a362f993f2df91bd4ee84c14da09300b6527fe04a8d7"
+  },
+  "profiles": {
+    "sender": {
+      "profile": "start.sender.json",
+      "artifact": "bin/srtla_send"
+    }
+  }
+}
