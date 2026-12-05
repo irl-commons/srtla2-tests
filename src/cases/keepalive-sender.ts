@@ -35,7 +35,6 @@ const RULE = 'KA-06';
 
 async function idle({ observe }: { observe: boolean }, s: Script, vectors: Vectors) {
   let gaps: number[];
-  let offset: number;
   let packets: Packet[];
   let points: number[];
   const [_, joins] = await registration(s, vectors, { both: true });
@@ -43,14 +42,13 @@ async function idle({ observe }: { observe: boolean }, s: Script, vectors: Vecto
   const start = s.transport.elapsed();
   const seen: Record<string, number[]> = Object.fromEntries(iterable(joins).map((item) => [item.link, []]));
   for (const i of range(9)) {
-    offset = subtract(s.transport.elapsed(), start);
     packets = await s.read(`idle-${i}`, POLL);
     for (const item of iterable(packets)) {
       if (
-        has(seen, item.link) &&
+        item.receivedAt >= start && has(seen, item.link) &&
         (keepaliveResponse(item.data) || (equal(wireType(item.data), SRT_DATA) && length(item.data) >= 16))
       ) {
-        seen[item.link].push(add(offset, item.offset));
+        seen[item.link].push(item.receivedAt - start);
         item.rules.add(truth(observe) ? 'KA-05' : 'KA-01');
       }
     }

@@ -12,6 +12,7 @@ import { vectors } from './spec.ts';
 import { caseApplies, paddingPairs, paddingTrialVerdict, suite } from './suite.ts';
 
 export const runs = 3;
+export const eventLoopLimitNs = 50_000_000;
 
 export interface CaseRuns {
   readonly case: string;
@@ -26,6 +27,23 @@ export function matchesRole(profile: Profile): Case[] {
 
 const pairArms = new Set<string>(Object.values(paddingPairs).flat());
 
+export function withTimingGuard(outcome: Outcome, maxEventLoopDelayNs?: number): Outcome {
+  if (maxEventLoopDelayNs === undefined) return outcome;
+  if (
+    maxEventLoopDelayNs > eventLoopLimitNs &&
+    (outcome.status === 'passed' || outcome.status === 'failed' || outcome.status === 'not testable')
+  ) {
+    return {
+      ...outcome,
+      status: 'inconclusive',
+      detail: 'Host timing exceeded the trial margin',
+      reason: 'event_loop_delay',
+      maxEventLoopDelayNs,
+    };
+  }
+  return { ...outcome, maxEventLoopDelayNs };
+}
+
 async function trial(test: Case, profile: Profile, control?: Outcome): Promise<Outcome> {
   if (test.control && control?.status !== 'passed') {
     return missingControl(control);
@@ -34,28 +52,26 @@ async function trial(test: Case, profile: Profile, control?: Outcome): Promise<O
     return { status: 'not applicable', detail: 'Program owns its SRT endpoint' };
   }
   const links = test.links ?? 2;
-  if (links > (profile.links ?? 2)) return { status: 'inconclusive', detail: 'Required link unavailable' };
+  if (links > (profile.links ?? 2))
+    return { status: 'inconclusive', detail: 'Required link unavailable', reason: 'links_unavailable' };
   if (!profile.launcher) await checkBinary(profile);
   const scratch = await mkdtemp(join(tmpdir(), 'srtla-trial-'));
   try {
     const wire = await Loopback.open(test.role, links);
     try {
       const program = await startProgram(profile, wire, scratch, links);
+      const running = () => program.child.exitCode === null && program.child.signalCode === null;
       try {
         if (!(await waitForProgram(program, profile, wire))) {
-          return { status: 'inconclusive', detail: 'Startup did not reach ready state' };
+          return running()
+            ? { status: 'inconclusive', detail: 'Startup did not reach ready state', reason: 'not_ready' }
+            : { status: 'inconclusive', detail: 'Program exited before ready', reason: 'program_exited' };
         }
         const delay = monitorEventLoopDelay({ resolution: 10 });
         delay.enable();
         try {
-          const outcome = await assess(test, wire, vectors, {
-            control,
-            running: () => program.child.exitCode === null && program.child.signalCode === null,
-          });
-          if (['passed', 'failed', 'not testable'].includes(outcome.status) && delay.max > 50_000_000) {
-            return { ...outcome, status: 'inconclusive', detail: 'Host timing exceeded the trial margin' };
-          }
-          return outcome;
+          const outcome = await assess(test, wire, vectors, { control, running });
+          return withTimingGuard(outcome, delay.count ? delay.max : undefined);
         } finally {
           delay.disable();
         }
@@ -66,11 +82,15 @@ async function trial(test: Case, profile: Profile, control?: Outcome): Promise<O
       await wire.close();
     }
   } catch (error) {
-    if (error instanceof Inconclusive) return { status: 'inconclusive', detail: error.message };
+    if (error instanceof Inconclusive) return { status: 'inconclusive', detail: error.message, reason: error.reason };
     throw error;
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }
+}
+
+function summary({ status, reason, failedRule, maxEventLoopDelayNs }: Outcome): Outcome {
+  return { status, detail: '', reason, failedRule, maxEventLoopDelayNs };
 }
 
 export async function runCases(
@@ -99,7 +119,7 @@ export async function runCases(
         const path = join(receipts, `${test.name}.${repeat}.json`);
         await writeFile(path, JSON.stringify(outcome, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
       }
-      rounds.push({ status: outcome.status, detail: '', failedRule: outcome.failedRule });
+      rounds.push({ ...summary(outcome), ...(control ? { control: summary(control) } : {}) });
       console.error(`${profile.name}.${profile.role} ${test.name} ${repeat}/${runs} ${outcome.status}`);
     }
     const record = { case: test.name, rules: test.rules, rounds, observe: test.observe };

@@ -19,17 +19,17 @@ export async function checkSenderCadence(s: Script, vectors: Vectors, checkRegis
   const paths = new Map(joins.map((join) => [join.link, { join, arrivals: [0] }]));
   const retries: { packet: Packet; time: number }[] = [];
   for (let i = 0; i < 16; i++) {
-    const elapsed = s.transport.elapsed() - start;
     const packets = await s.read(`idle-${i}`, 0.55);
     for (const packet of packets) {
       const path = paths.get(packet.link);
-      if (!path || !samePath(packet, path.join)) continue;
+      if (!path || packet.receivedAt < start || !samePath(packet, path.join)) continue;
+      const time = packet.receivedAt - start;
       if (hasSrtActivity(packet)) {
-        path.arrivals.push(elapsed + packet.offset);
+        path.arrivals.push(time);
         packet.rules.add('KA-01');
       }
       if (checkRegistration && i >= 2 && packet.data.equals(group)) {
-        retries.push({ packet, time: elapsed + packet.offset });
+        retries.push({ packet, time });
       }
     }
     echo(s, packets);
@@ -38,6 +38,7 @@ export async function checkSenderCadence(s: Script, vectors: Vectors, checkRegis
     arrivals.push(s.transport.elapsed() - start);
     const gaps = arrivals.slice(1).map((current, i) => current - arrivals[i]);
     if (Math.max(...gaps) < 4) continue;
+    const controlSent = s.transport.elapsed();
     s.send(link, vectors['reg3'], { peer: join.peer });
     const control = await s.read(`idle-health-${link}`, witnessWindow);
     const gapRetries = retries
@@ -47,7 +48,7 @@ export async function checkSenderCadence(s: Script, vectors: Vectors, checkRegis
           gaps.some((gap, i) => gap >= 4 && time >= arrivals[i] && time < arrivals[i + 1]),
       )
       .map(({ packet }) => packet);
-    const controlOnPath = control.filter((packet) => samePath(packet, join));
+    const controlOnPath = control.filter((packet) => packet.receivedAt >= controlSent && samePath(packet, join));
     const controlRetries = controlOnPath.filter((packet) => packet.data.equals(group));
     if (gapRetries.length && controlRetries.length) {
       require(false, 'no REG2 in place of KEEPALIVE', packetShape([...gapRetries, ...controlRetries]), {

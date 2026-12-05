@@ -4,8 +4,6 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadRuntimeProfiles, startRuntime, verifyRuntimeReport } from './ci-runtime.ts';
 import { formatResults, testsIdentity } from '../src/results.ts';
-import type { ProfileCoverage } from '../src/coverage.ts';
-import type { Results } from '../src/results.ts';
 import { sha256 } from '../src/spec.ts';
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
@@ -16,7 +14,7 @@ async function runShard(indexPath: string, output: string, expected: string[]): 
     throw new Error('Test checkout commit mismatch');
   const identity = testsIdentity(`https://github.com/${process.env.GITHUB_REPOSITORY}`, testsCommit);
   const profiles = await loadRuntimeProfiles(repo, indexPath, expected, identity);
-  const completed: { result: Results; coverage: ProfileCoverage }[] = [];
+  const completed: ReturnType<typeof verifyRuntimeReport>[] = [];
   profiles.sort((left, right) => Number(right.role === 'sender') - Number(left.role === 'sender'));
   let cursor = 0;
   async function worker() {
@@ -39,7 +37,7 @@ async function runShard(indexPath: string, output: string, expected: string[]): 
       completed.flatMap((item) => item.result.results),
     ),
   );
-  const content = JSON.stringify({ result: results, coverage });
+  const content = JSON.stringify({ result: results, coverage, trials: completed.map((item) => item.trials) });
   await mkdir(output, { recursive: true, mode: 0o700 });
   await writeFile(join(output, 'shard.json'), content, { mode: 0o600 });
   await writeFile(join(output, 'shard.json.sha256'), `${sha256(content)}  shard.json\n`, { mode: 0o600 });

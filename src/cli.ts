@@ -9,6 +9,7 @@ import type { Role } from './wire.ts';
 import { formatResults, rowsFor, testsIdentity, writeResults } from './results.ts';
 import type { Results } from './results.ts';
 import { suite } from './suite.ts';
+import { diagnosticsFor } from './trials.ts';
 
 const { values: options, positionals } = parseArgs({
   allowPositionals: true,
@@ -89,7 +90,8 @@ async function main(): Promise<void> {
           role: profile.role,
           cases: Object.fromEntries(cases.map((item) => [item.case, item.rounds.length])),
         };
-        console.log(JSON.stringify({ result: JSON.parse(formatResults(identity, rows)), coverage }));
+        const trials = diagnosticsFor({ program: profile.name, role: profile.role }, cases);
+        console.log(JSON.stringify({ result: JSON.parse(formatResults(identity, rows)), coverage, trials }));
       } else if (file) await writeResults(file, identity, rows);
     }
     return;

@@ -168,7 +168,7 @@ async function txMoveWait({ rule }: { rule: string }, s: Script, vectors: Vector
   target.rules.add(rule);
   const gap = subtract(at, started);
   require(gap >= 1 - TIMING_MARGIN, 'one second before the first REG1 move', gap);
-  require(gap >= 1, 'a first REG1 move outside the timing margin', gap, { setup: true });
+  require(gap >= 1, 'a first REG1 move outside the timing margin', gap, { setup: true, reason: 'timing_margin' });
 }
 
 async function txRecoveryOrder({ rule }: { rule: string }, s: Script, vectors: Vectors) {
@@ -289,7 +289,7 @@ async function phaseProbes(s: Script, phase: number): Promise<[number, Record<st
   require(subtract(s.transport.elapsed(), release) < 0.09, 'probe responses at the chosen phase', round(
     subtract(s.transport.elapsed(), release),
     6,
-  ), { setup: true });
+  ), { setup: true, reason: 'fixture_timing' });
   return [anchor!, probes];
 }
 
@@ -323,7 +323,7 @@ async function txReg1Phase({ phase, rule }: { phase: number; rule: string }, s: 
   }
   s.note(`First move ${format(gap, '.6f')} s after the unanswered REG1`);
   require(gap >= 0.95, 'one second before the first REG1 move', round(gap, 6));
-  require(gap >= 1, 'an interval outside the timing margin', round(gap, 6), { setup: true });
+  require(gap >= 1, 'an interval outside the timing margin', round(gap, 6), { setup: true, reason: 'timing_margin' });
 }
 
 function variantOffer(identifier: Buffer, v: Vectors, tag: number) {

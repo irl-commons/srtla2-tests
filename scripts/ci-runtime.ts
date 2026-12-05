@@ -6,6 +6,7 @@ import { checkCoverage } from '../src/coverage.ts';
 import type { ProfileCoverage } from '../src/coverage.ts';
 import { checkIdentity, idPattern } from '../src/profile.ts';
 import type { Results, TestsIdentity } from '../src/results.ts';
+import { verifyProfileTrials } from '../src/trials.ts';
 import type { Role } from '../src/wire.ts';
 
 const exec = promisify(execFile);
@@ -187,7 +188,7 @@ export function startRuntime({ args }: RuntimeProfile) {
 }
 
 export function verifyRuntimeReport({ id, role, commit }: RuntimeProfile, identity: TestsIdentity, stdout: string) {
-  const report: { result: Results; coverage: ProfileCoverage } = JSON.parse(stdout);
+  const report: { result: Results; coverage: ProfileCoverage; trials: unknown } = JSON.parse(stdout);
   const { tests, results } = report.result;
   if (
     tests.repository !== identity.repository ||
@@ -199,6 +200,7 @@ export function verifyRuntimeReport({ id, role, commit }: RuntimeProfile, identi
   ) {
     throw new Error(`Unexpected result identity for ${id}.${role}`);
   }
-  checkCoverage([{ program: id, role }], [report.coverage]);
-  return report;
+  const profile = { program: id, role };
+  checkCoverage([profile], [report.coverage]);
+  return { ...report, trials: verifyProfileTrials(profile, report.trials) };
 }

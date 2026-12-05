@@ -36,8 +36,9 @@ async function firstRequests(s: Script, v: Vectors) {
     iterable(traffic).map(([_, p]) => p),
   ), { setup: true });
   const probe = probes[0];
+  const sent = s.transport.elapsed();
   s.send(probe.link, v['reg-ngp'], { peer: probe.peer });
-  return await readTimed(s, 'after-start-probe', 2.4);
+  return (await readTimed(s, 'after-start-probe', 2.4)).filter(([received]) => received >= sent);
 }
 
 async function txRetrySpacing(
@@ -78,7 +79,10 @@ async function txRetrySpacing(
     gaps.push(subtract(current, previous));
   }
   require(min(gaps) >= 1 - TIMING_MARGIN, 'registration repeats at least one second apart', gaps);
-  require(min(gaps) >= 1, 'a repeat interval outside the timing margin', gaps, { setup: true });
+  require(min(gaps) >= 1, 'a repeat interval outside the timing margin', gaps, {
+    setup: true,
+    reason: 'timing_margin',
+  });
 }
 
 export const cases: readonly Case[] = [

@@ -85,7 +85,7 @@ async function rxPending({ limit, rule }: { limit: number; rule: string }, s: Sc
   s.send('a', request);
   const offers = await readTimed(s, 'pending-offer', 1.4);
   const match = firstMatch(
-    iterable(offers).filter(([at, p]) => equal(p.link, 'a') && validOffer(p, request)),
+    iterable(offers).filter(([at, p]) => at >= sent && equal(p.link, 'a') && validOffer(p, request)),
     null,
   );
   require(match, 'a matching offer for the pending group', packetShape(
@@ -98,23 +98,28 @@ async function rxPending({ limit, rule }: { limit: number; rule: string }, s: Sc
   const age = subtract(s.transport.elapsed(), anchor);
   require(age < subtract(limit, TIMING_MARGIN), 'probe sent within the pending-group floor', age, {
     setup: true,
+    reason: 'fixture_timing',
   });
+  const joinSent = s.transport.elapsed();
   s.send('a', group.data);
-  const response = await s.read('pending-join', REPLY_WINDOW);
+  const response = (await s.read('pending-join', REPLY_WINDOW)).filter((packet) => packet.receivedAt >= joinSent);
   const known = any(select(response, REG3, 'a', { rules: [rule] }).map((p) => shortResponse(p.data, REG3)));
   const unknown = select(response, REG_NGP, 'a', { rules: [rule] });
   const control = add(add(header(REG1), bytes(range(128, 256))), bytes(128));
+  const controlSent = s.transport.elapsed();
   s.send('b', control);
-  const freshOffers = await s.read('control-offer', 1.2);
+  const freshOffers = (await s.read('control-offer', 1.2)).filter((packet) => packet.receivedAt >= controlSent);
   const accepted = firstMatch(
     iterable(freshOffers).filter((p) => equal(p.link, 'b') && validOffer(p, control)),
     null,
   );
   controlWorks = false;
   if (accepted) {
+    const controlJoinSent = s.transport.elapsed();
     s.send('b', accepted.data);
     controlWorks = any(
-      (await s.read('control-join', CONTROL)).map((p) => equal(p.link, 'b') && shortResponse(p.data, REG3)),
+      (await s.read('control-join', CONTROL)).map((p) =>
+        p.receivedAt >= controlJoinSent && equal(p.link, 'b') && shortResponse(p.data, REG3)),
     );
   }
   if (truth(known) && !truth(unknown)) {
@@ -139,7 +144,7 @@ async function rxResponseTiming({ rule }: { rule: string }, s: Script, vectors: 
     const packets = await readTimed(s, step, REPLY_WINDOW);
     return firstMatch(
       iterable(packets)
-        .filter(([at, p]) => equal(p.link, 'a') && truth(matches(p)))
+        .filter(([at, p]) => at >= start && equal(p.link, 'a') && truth(matches(p)))
         .map(([at, p]) => [subtract(at, start), p] as const),
       null,
     );
@@ -173,6 +178,7 @@ async function timingWitness(s: Script, began: number, age: number) {
   const elapsed = subtract(s.transport.elapsed(), began);
   require(elapsed < add(age, 0.2), 'membership probe within its timing window', round(elapsed, 6), {
     setup: true,
+    reason: 'fixture_timing',
   });
   s.note(`membership probe at ${format(elapsed, '.3f')} s from registration stimulus`);
 }
@@ -282,6 +288,7 @@ async function rxLinkSibling(
     now = s.transport.elapsed();
     require(subtract(now, last) < 3.8, 'refresh inside the four-second floor', subtract(now, last), {
       setup: true,
+      reason: 'fixture_timing',
     });
     last = now;
     if (!truth(silent)) {
@@ -294,7 +301,7 @@ async function rxLinkSibling(
   await awaitTime(s, 'wait-final', add(began, MEMBERSHIP_AGE));
   await timingWitness(s, began, MEMBERSHIP_AGE);
   require(subtract(s.transport.elapsed(), last) <
-    3.8, 'final probe inside the last floor', 'late fixture', { setup: true });
+    3.8, 'final probe inside the last floor', 'late fixture', { setup: true, reason: 'fixture_timing' });
   const target = await dataProbe(s, 'a', 'target', 600, { rule });
   require(truth(
     await dataProbe(s, 'b', 'sibling-final', 500),
@@ -337,7 +344,10 @@ async function rxGroupEndpoint(
     await awaitTime(s, `wait-${i}`, add(began, age));
     if (truth(i)) {
       now = s.transport.elapsed();
-      require(subtract(now, last) < 3.8, 'refresh inside its floor', subtract(now, last), { setup: true });
+      require(subtract(now, last) < 3.8, 'refresh inside its floor', subtract(now, last), {
+        setup: true,
+        reason: 'fixture_timing',
+      });
       last = now;
       if (!truth(silent)) {
         s.send('a', probeForm(s, vectors, form));
@@ -357,7 +367,7 @@ async function rxGroupEndpoint(
   await awaitTime(s, 'wait-final', add(began, ENDPOINT_LOOKUP_AGE));
   await timingWitness(s, began, ENDPOINT_LOOKUP_AGE);
   require(subtract(s.transport.elapsed(), last) <
-    3.8, 'group probe inside the last floor', 'late fixture', { setup: true });
+    3.8, 'group probe inside the last floor', 'late fixture', { setup: true, reason: 'fixture_timing' });
   s.send('b', group);
   traffic = select(await s.read('lookup', 0.8), null, 'b', { rules: [rule] });
   const known = any(iterable(traffic).map((p) => shortResponse(p.data, REG3)));

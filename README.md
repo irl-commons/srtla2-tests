@@ -37,6 +37,8 @@ The result file contains one sorted row per program, role, and rule. Each row us
 
 A missing row means the rule had no applicable verdict or its program has no verified result. The weekly artifact lists those programs under `not_run` in `reuse.json`. A trial marked `not testable` has no distinguishable wire signal for the condition under test. It leaves the rule inconclusive unless another case establishes a failure. The result file omits observations, trace bytes, receipts, and diagnostic text.
 
+The weekly artifact includes `trials.json` and its checksum for the trials run in that workflow. It records each trial's status, an inconclusive reason code where applicable, and the maximum event-loop delay in nanoseconds. A `null` delay means the runner collected no samples. Cases with a fresh control report the control separately. The file names the SHA-256 digest of `results.json`. To inspect trials behind reused rows, use the artifact from the run that executed them if it is still available. The page can continue to read `results.json` as before.
+
 ## Coverage limits
 
 - ACK-01 and ACK-05 cannot show how repeats are counted if the receiver sends no batch to inspect. Checking ordering requires more than one observed ACK entry.

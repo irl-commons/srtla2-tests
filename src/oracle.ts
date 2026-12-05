@@ -2,6 +2,11 @@ import { Packet } from './wire.ts';
 import type { PacketRecord, Peer, Role, Vectors } from './wire.ts';
 
 export type Status = 'passed' | 'failed' | 'inconclusive' | 'not testable' | 'not applicable' | 'observation';
+export const inconclusiveReasons = [
+  'missing_witness', 'start_failed', 'not_ready', 'program_exited', 'links_unavailable',
+  'control_unavailable', 'capture_limit', 'transport_error', 'timing_margin', 'fixture_timing', 'event_loop_delay',
+] as const;
+export type InconclusiveReason = (typeof inconclusiveReasons)[number];
 export type Answer = readonly [string, string, number?, Peer?];
 export type Answers = Readonly<Record<string, readonly Answer[]>>;
 export type Mutation = readonly [string, number | null, Answer | null];
@@ -58,18 +63,25 @@ export class Failure extends Error {
     this.rule = rule;
   }
 }
-export class Inconclusive extends Error {}
+export class Inconclusive extends Error {
+  readonly reason: InconclusiveReason;
+
+  constructor(detail: string, reason: InconclusiveReason = 'missing_witness') {
+    super(detail);
+    this.reason = reason;
+  }
+}
 export class NotTestable extends Error {}
 
 export function require(
   condition: unknown,
   expected: string,
   seen: unknown,
-  { setup = false, rule }: { setup?: boolean; rule?: string } = {},
+  { setup = false, rule, reason }: { setup?: boolean; rule?: string; reason?: InconclusiveReason } = {},
 ): asserts condition {
   if (!condition) {
     const detail = `Expected ${expected}. Saw ${JSON.stringify(seen)}`;
-    if (setup) throw new Inconclusive(detail);
+    if (setup) throw new Inconclusive(detail, reason);
     throw new Failure(detail, rule);
   }
 }
@@ -114,7 +126,9 @@ export class Script {
 
   receipt(): Trace {
     return this.trace.map((event) =>
-      event.action === 'read' ? { ...event, packets: event.packets.map((packet) => packet.json()) } : event,
+      event.action === 'read'
+        ? { ...event, packets: event.packets.map((packet) => packet.json(event.at_seconds)) }
+        : event,
     );
   }
 }
@@ -122,6 +136,8 @@ export class Script {
 export interface Outcome {
   status: Status;
   detail: string;
+  reason?: InconclusiveReason;
+  maxEventLoopDelayNs?: number;
   trace?: Trace;
   control?: Outcome;
   failedRule?: string;
@@ -137,6 +153,7 @@ export function missingControl(control?: Outcome): Outcome {
   return {
     status: status === 'not applicable' || status === 'not testable' ? status : 'inconclusive',
     detail: control?.detail || 'A fresh no-stimulus control is required',
+    ...(status !== 'not applicable' && status !== 'not testable' ? { reason: 'control_unavailable' } : {}),
     ...(control ? { control } : {}),
   };
 }
@@ -151,6 +168,7 @@ export async function assess(
   const script = new Script(transport, control);
   let status: Status = 'passed';
   let detail = '';
+  let reason: InconclusiveReason | undefined;
   let failedRule: string | undefined;
   try {
     await test.play(script, vectors);
@@ -160,23 +178,28 @@ export async function assess(
       failedRule = error.rule;
       if (failedRule && !test.rules.includes(failedRule))
         throw new Error('Failure named a rule outside the case');
-    } else if (error instanceof Inconclusive) status = 'inconclusive';
-    else if (error instanceof NotTestable) status = 'not testable';
+    } else if (error instanceof Inconclusive) {
+      status = 'inconclusive';
+      reason = error.reason;
+    } else if (error instanceof NotTestable) status = 'not testable';
     else throw error;
     detail = error.message;
   }
-  if ((status === 'passed' || status === 'not testable') && running && !running()) {
+  if ((status === 'passed' || status === 'not testable' || reason === 'missing_witness') && running && !running()) {
     status = 'inconclusive';
     detail = 'Program exited during the observation window';
+    reason = 'program_exited';
   }
   if (test.observe) {
     if (detail) script.note(detail);
     status = 'observation';
     detail = script.observations.join('\n');
+    reason = undefined;
   }
   return {
     status,
     detail,
+    ...(reason ? { reason } : {}),
     trace: script.receipt(),
     ...(control ? { control } : {}),
     ...(failedRule ? { failedRule } : {}),
@@ -203,9 +226,10 @@ export class FixtureReplay implements Transport {
     const packets = this.answers.get(step);
     if (!packets) throw new Error(`Missing fixture window ${step}`);
     this.answers.delete(step);
+    const started = this.now;
     this.now += seconds;
     return packets
-      .map(([link, hex, offset, peer]) => new Packet(link, Buffer.from(hex, 'hex'), offset, peer))
-      .filter((packet) => packet.offset <= seconds);
+      .filter(([, , offset = 0]) => offset <= seconds)
+      .map(([link, hex, offset = 0, peer]) => new Packet(link, Buffer.from(hex, 'hex'), started + offset, peer));
   }
 }

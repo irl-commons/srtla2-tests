@@ -144,9 +144,8 @@ jobs:
         run: |
           set -euo pipefail
           result="$RUNNER_TEMP/conformance-shard/shard.json"
-          digest=$(cut -d' ' -f1 "$result.sha256")
-          encoded=$(base64 -w0 "$result")
-          printf 'payload=%s:%s\n' "$digest" "$encoded" >> "$GITHUB_OUTPUT"
+          payload=$(node scripts/ci-merge.ts --pack-shard "$result")
+          printf 'payload=%s\n' "$payload" >> "$GITHUB_OUTPUT"
 
   results:
     needs: [plan, conformance]
@@ -177,7 +176,7 @@ jobs:
           set -euo pipefail
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=100" --paginate --slurp \
             | node scripts/ci-merge.ts --weekly results.json
-      - run: sha256sum --check results.json.sha256 reuse.json.sha256
+      - run: sha256sum --check results.json.sha256 reuse.json.sha256 trials.json.sha256
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: ${{ github.run_attempt == 1 && 'conformance-results' || format('conformance-results-{0}', github.run_attempt) }}
@@ -186,6 +185,8 @@ jobs:
             results.json.sha256
             reuse.json
             reuse.json.sha256
+            trials.json
+            trials.json.sha256
           if-no-files-found: error
           retention-days: 28
       - name: Require a complete result for a successful run

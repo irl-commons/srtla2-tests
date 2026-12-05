@@ -107,27 +107,28 @@ export class Loopback implements Transport {
   }
 
   private accept(link: string, data: Buffer, source: RemoteInfo): void {
+    const received = this.elapsed();
     this.capturePackets++;
     this.captureBytes += data.length;
     if (this.captureBytes > MAX_CAPTURE_BYTES || this.capturePackets > MAX_CAPTURE_PACKETS) {
-      this.error ??= new Inconclusive('Trial capture limit reached');
+      this.error ??= new Inconclusive('Trial capture limit reached', 'capture_limit');
       return;
     }
     if (!source.address.startsWith('127.')) {
-      this.error ??= new Inconclusive('Packet source outside IPv4 loopback');
+      this.error ??= new Inconclusive('Packet source outside IPv4 loopback', 'transport_error');
       return;
     }
     const peer: Peer = [source.address, source.port];
     const name = link === 'wire' ? this.route(peer) : link;
     this.peers.set(name, peer);
-    this.inbox.push({ link: name, data, peer, received: this.elapsed() });
+    this.inbox.push({ link: name, data, peer, received });
   }
 
   private async addSocket(link: string, address = HOST): Promise<Socket> {
     const socket = await bind(address);
     this.sockets.set(link, socket);
     socket.on('error', () => {
-      this.error ??= new Inconclusive('Loopback socket error');
+      this.error ??= new Inconclusive('Loopback socket error', 'transport_error');
     });
     if (link !== 'alternate') socket.on('message', (data, address) => this.accept(link, data, address));
     return socket;
@@ -157,14 +158,14 @@ export class Loopback implements Transport {
           target = peer ?? knownPeer;
         }
         if (!socket || !target || !target[0].startsWith('127.')) {
-          throw new Inconclusive('No IPv4 loopback peer');
+          throw new Inconclusive('No IPv4 loopback peer', 'transport_error');
         }
         await new Promise<void>((resolve, reject) => {
           socket!.send(data, target![1], target![0], (error) => (error ? reject(error) : resolve()));
         });
       })
       .catch((error) => {
-        this.error ??= error instanceof Inconclusive ? error : new Inconclusive('Loopback send failed');
+        this.error ??= error instanceof Inconclusive ? error : new Inconclusive('Loopback send failed', 'transport_error');
       });
   }
 
@@ -175,9 +176,7 @@ export class Loopback implements Transport {
     if (this.error) throw this.error;
     const queued = this.inbox;
     this.inbox = [];
-    return queued.map(
-      ({ link, data, peer, received }) => new Packet(link, data, Math.max(0, received - started), peer),
-    );
+    return queued.map(({ link, data, peer, received }) => new Packet(link, data, received, peer));
   }
 
   async close(): Promise<void> {

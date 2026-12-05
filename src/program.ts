@@ -139,7 +139,7 @@ export async function startProgram(
     return program;
   } catch {
     await program.stop();
-    throw new Inconclusive('Program could not be started');
+    throw new Inconclusive('Program could not be started', 'start_failed');
   }
 }
 

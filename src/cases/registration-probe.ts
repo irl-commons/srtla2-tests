@@ -31,8 +31,9 @@ export async function replyToProbe(s: Script, vectors: Vectors, padded: boolean)
   const probe = await unopenedProbe(s);
   const response = padded ? Buffer.concat([vectors['reg-ngp'], Buffer.alloc(30)]) : vectors['reg-ngp'];
   const rule = padded ? 'FMT-03' : 'REG-06';
+  const sent = s.transport.elapsed();
   s.send(probe.link, response, { peer: probe.peer });
-  const traffic = await s.read('reply-to-ngp', replyWindow);
+  const traffic = (await s.read('reply-to-ngp', replyWindow)).filter((packet) => packet.receivedAt >= sent);
   const replies = select(traffic, REG1, null, { rules: [rule] });
   if (!replies.length) {
     const latest = regPackets(traffic, REG2)
@@ -41,8 +42,10 @@ export async function replyToProbe(s: Script, vectors: Vectors, padded: boolean)
     require(latest, 'a new probe for the working bare REG_NGP control', packetShape(traffic), {
       setup: true,
     });
+    const controlSent = s.transport.elapsed();
     s.send(latest.link, vectors['reg-ngp'], { peer: latest.peer });
-    const control = await s.read('ngp-working-control', replyWindow);
+    const control = (await s.read('ngp-working-control', replyWindow))
+      .filter((packet) => packet.receivedAt >= controlSent);
     require(select(control, REG1, latest.link)
       .length, 'REG1 in the working bare REG_NGP control', packetShape(control), { setup: true });
   }

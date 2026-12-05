@@ -100,7 +100,7 @@ async function rxAckBatch(
       ([at, p]) => equal(p.link, 'a') && equal(counter(numbers(p.data)), counts),
     );
   }
-  const proper = matching(batch, entries).filter(([at, p]) => equal(wireType(p.data), LINK_ACK));
+  const proper = matching(batch, entries).filter(([at, p]) => at >= sent && equal(wireType(p.data), LINK_ACK));
   const malformed = matching(batch, entries).filter(([at, p]) => !equal(wireType(p.data), LINK_ACK));
   const expected = toSet(entries);
   const shorter = iterable(batch)

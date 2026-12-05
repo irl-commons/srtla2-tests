@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { mergeWeekly, successfulShardJobs } from '../scripts/ci-merge.ts';
+import { gunzipSync, gzipSync } from 'node:zlib';
+import { mergeWeekly, packWeeklyShard, successfulShardJobs } from '../scripts/ci-merge.ts';
 import { declaration, plan } from '../scripts/ci-plan.ts';
 import { importRows, readChecked, remainingGroups, reuseKeys } from '../scripts/ci-reuse.ts';
 import { testsIdentity } from '../src/results.ts';
@@ -24,6 +25,10 @@ const pins = {
 const cases = suite.filter((item) => item.role === 'receiver');
 const coverage = Object.fromEntries(cases.map(({ name }) => [name, 3]));
 const rules = [...new Set(cases.filter((item) => !item.observe).flatMap((item) => item.rules))];
+const trial = { status: 'passed', reason: null, max_event_loop_delay_ns: 12_000_000 };
+const directTrials = Object.fromEntries(cases.map(({ name, control }) => [
+  name, Array.from({ length: 3 }, () => ({ ...trial, ...(control ? { control: trial } : {}) })),
+]));
 
 async function fixtures(root: string) {
   const packageRoot = join(root, 'programs');
@@ -36,14 +41,15 @@ async function fixtures(root: string) {
   return packageRoot;
 }
 
-function pack(program: keyof typeof pins, identity: typeof first, date: string) {
+function pack(program: keyof typeof pins, identity: typeof first, date: string, trials = directTrials) {
   const rows: ResultRow[] = rules.map((rule) => ({
     program, role: 'receiver', commit: pins[program], rule, verdict: 'pass', runs: 3, date,
   }));
   const text = JSON.stringify({
     result: { tests: identity, results: rows }, coverage: [{ program, role: 'receiver', cases: coverage }],
+    trials: [{ program, role: 'receiver', cases: trials }],
   });
-  return `${sha256(text)}:${Buffer.from(text).toString('base64')}`;
+  return packWeeklyShard(text);
 }
 
 test('selective reruns keep carried successes and use the newest conclusion for rerun shards', () => {
@@ -56,6 +62,40 @@ test('selective reruns keep carried successes and use the newest conclusion for 
     { jobs: [job(4, 1, 14, 'failure'), job(5, 1, 15, 'success'), job(5, 2, 23, null)] },
   ];
   assert.deepEqual(successfulShardJobs(pages), ['Conformance shard 1', 'Conformance shard 4']);
+});
+
+test('a loaded shard fits in one Linux merge-job environment variable', () => {
+  const delayed = { status: 'inconclusive', reason: 'event_loop_delay', max_event_loop_delay_ns: 150_000_000 };
+  const delayedCases = Object.fromEntries(cases.map(({ name, control }) => [
+    name, Array.from({ length: 3 }, () => ({ ...delayed, ...(control ? { control: delayed } : {}) })),
+  ]));
+  const profiles = Array.from({ length: 5 }, (_, i) => ({
+    program: `example_${i}`, role: 'receiver', cases: delayedCases,
+  }));
+  const fields = profiles.flatMap(({ program }) => rules.map((rule) => ({
+    program, role: 'receiver', commit: 'a'.repeat(40), rule, verdict: 'inconclusive', runs: 3, date: '2026-12-05',
+  })));
+  const packed = packWeeklyShard(JSON.stringify({ result: { tests: first, results: fields }, trials: profiles }));
+  assert.ok(Buffer.byteLength(`SHARD_1=${packed}\0`) <= 128 * 1024, 'packed output exceeds MAX_ARG_STRLEN');
+});
+
+test('the merge drops a shard that exceeds the uncompressed size limit', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'srtla-shard-limit-'));
+  try {
+    const packageRoot = await fixtures(root);
+    const [group] = await plan(packageRoot);
+    const program = group.programs[0] as keyof typeof pins;
+    const compressed = pack(program, first, '2026-12-05').split(':')[1];
+    const shard = gunzipSync(Buffer.from(compressed, 'base64')).toString() + ' '.repeat(4 * 1024 * 1024);
+    const supplied = `${sha256(shard)}:${gzipSync(shard).toString('base64')}`;
+    const missing = await mergeWeekly(packageRoot, join(root, 'results.json'), {
+      identity: first, reused: [], successfulJobs: [`Conformance shard ${group.shard}`],
+      packed: { [`SHARD_${group.shard}`]: supplied },
+    });
+    assert.deepEqual(missing, Object.keys(pins).sort());
+  } finally {
+    await rm(root, { force: true, recursive: true });
+  }
 });
 
 test('a partial result keeps verified shards and a later run combines retained and fresh rows', async () => {
@@ -86,6 +126,11 @@ test('a partial result keeps verified shards and a later run combines retained a
     const file = await readChecked(join(source, 'results.json'));
     assert.equal(metadata.results_sha256, file.digest);
     assert.deepEqual(Object.keys(JSON.parse(file.text)), ['tests', 'results']);
+    const firstTrials = JSON.parse((await readChecked(join(source, 'trials.json'))).text);
+    assert.deepEqual(firstTrials, {
+      tests: first, results_sha256: file.digest, event_loop_limit_ns: 50_000_000,
+      profiles: [{ program: passing.programs[0], role: 'receiver', cases: directTrials }],
+    });
 
     const reused = await importRows(packageRoot, programs, source, repository, first.commit);
     assert.ok(reused.length > 0);
@@ -105,6 +150,16 @@ test('a partial result keeps verified shards and a later run combines retained a
     assert.equal(complete.length, Object.keys(pins).length * rules.length);
     assert.deepEqual(remainingGroups(groups, complete), []);
     assert.ok(complete.every((row) => row.date === (row.program === passing.programs[0] ? originalDate : nextDate)));
+    const secondTrials = JSON.parse((await readChecked(join(target, 'trials.json'))).text);
+    assert.deepEqual(secondTrials.profiles.map(({ program }: { program: string }) => program).sort(),
+      [...failed.programs, ...corrupt.programs].sort());
+
+    const carried = join(root, 'carried');
+    await mkdir(carried);
+    assert.deepEqual(await mergeWeekly(packageRoot, join(carried, 'results.json'), {
+      identity: second, reused: complete, successfulJobs: [], packed: {},
+    }), []);
+    assert.deepEqual(JSON.parse((await readChecked(join(carried, 'trials.json'))).text).profiles, []);
 
     await assert.rejects(importRows(packageRoot, programs, source, repository, second.commit), /Invalid source/);
     await appendFile(join(source, 'results.json'), '\n');

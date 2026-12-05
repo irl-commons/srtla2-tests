@@ -43,8 +43,7 @@ export function numbers(data: Buffer): number[] {
 
 export async function readTimed(s: Script, step: string, seconds: number): Promise<[number, Packet][]> {
   const traffic = await s.read(step, seconds);
-  const started = s.trace.at(-1)!.at_seconds;
-  return traffic.map((packet) => [started + packet.offset, packet]);
+  return traffic.map((packet) => [packet.receivedAt, packet]);
 }
 
 export async function awaitTime(s: Script, step: string, when: number): Promise<Packet[]> {
@@ -175,7 +174,10 @@ export async function primeSender(s: Script, vectors: Vectors): Promise<Packet> 
 export function beforeLimit(elapsed: number, limit: number, description: string): void {
   const reported = Number(elapsed.toFixed(6));
   require(elapsed <= limit + 0.05, description, reported);
-  require(elapsed <= limit, description + ' outside timing margin', reported, { setup: true });
+  require(elapsed <= limit, description + ' outside timing margin', reported, {
+    setup: true,
+    reason: 'timing_margin',
+  });
 }
 
 export async function registerForTest(

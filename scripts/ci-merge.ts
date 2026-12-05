@@ -1,19 +1,21 @@
 import { readFileSync } from 'node:fs';
 import { appendFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import { gunzipSync } from 'node:zlib';
+import { dirname, join } from 'node:path';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { checkCoverage } from '../src/coverage.ts';
 import type { ProfileCoverage } from '../src/coverage.ts';
 import { testsIdentity, writeResults } from '../src/results.ts';
 import type { ResultRow, Results, TestsIdentity } from '../src/results.ts';
 import { sha256 } from '../src/spec.ts';
+import { verifyProfileTrials, writeTrialDiagnostics } from '../src/trials.ts';
+import type { ProfileTrials } from '../src/trials.ts';
 import { declaration, plan } from './ci-plan.ts';
 import { readChecked, remainingGroups, verifyProgramRows, writeWeeklyResults } from './ci-reuse.ts';
 
 async function verifyShard(
   packageRoot: string, programs: string[], text: string, expected?: TestsIdentity,
-): Promise<Results> {
-  const pack: { result: Results; coverage: ProfileCoverage[] } = JSON.parse(text);
+): Promise<{ result: Results; trials?: ProfileTrials[] }> {
+  const pack: { result: Results; coverage: ProfileCoverage[]; trials?: ProfileTrials[] } = JSON.parse(text);
   const { tests, results } = pack.result;
   if (expected && (tests.repository !== expected.repository || tests.commit !== expected.commit || tests.spec !== expected.spec)) {
     throw new Error('Results refer to different test identities');
@@ -22,7 +24,14 @@ async function verifyShard(
   const roles = declarations.flatMap((program) => program.roles.map((role) => ({ program: program.id, role })));
   checkCoverage(roles, pack.coverage);
   await verifyProgramRows(packageRoot, declarations, results, tests);
-  return pack.result;
+  if (pack.trials === undefined) return { result: pack.result };
+  const trials = pack.trials;
+  if (!Array.isArray(trials) || trials.length !== roles.length) throw new Error('Incomplete shard diagnostics');
+  return {
+    result: pack.result,
+    trials: roles.map((profile) => verifyProfileTrials(profile, trials.find((entry) =>
+      entry?.program === profile.program && entry.role === profile.role))),
+  };
 }
 
 export async function mergeShards(packageRoot: string, shardRoot: string, output: string): Promise<void> {
@@ -32,8 +41,8 @@ export async function mergeShards(packageRoot: string, shardRoot: string, output
   for (const { shard, programs } of shards) {
     const { text } = await readChecked(join(shardRoot, `shard-${shard}`, 'shard.json'));
     const verified = await verifyShard(packageRoot, programs, text, identity);
-    identity = verified.tests;
-    rows.push(...verified.results);
+    identity = verified.result.tests;
+    rows.push(...verified.result.results);
   }
   if (!identity) throw new Error('Expected at least one result shard');
   await writeResults(output, identity, rows);
@@ -44,6 +53,19 @@ interface WeeklyInputs {
   reused: ResultRow[];
   successfulJobs: string[];
   packed: Record<string, string | undefined>;
+}
+
+const maxShardBytes = 4 * 1024 * 1024;
+const maxEnvironmentStringBytes = 128 * 1024;
+
+export function packWeeklyShard(text: string): string {
+  if (Buffer.byteLength(text) > maxShardBytes) throw new Error('Shard is too large to merge');
+  const encoded = gzipSync(text).toString('base64');
+  const packed = `${sha256(text)}:${encoded}`;
+  if (Buffer.byteLength(`SHARD_1=${packed}\0`) > maxEnvironmentStringBytes) {
+    throw new Error('Compressed shard exceeds the Linux environment string limit');
+  }
+  return packed;
 }
 
 interface WorkflowJob {
@@ -75,28 +97,37 @@ export async function mergeWeekly(packageRoot: string, output: string, input: We
   const reusedPrograms = new Set(reused.map((row) => row.program));
   await verifyProgramRows(packageRoot, programs.filter(({ id }) => reusedPrograms.has(id)), reused, identity);
   const rows = [...reused];
+  const trials: ProfileTrials[] = [];
   for (const { shard, programs: group } of remainingGroups(groups, reused)) {
     if (!successfulJobs.includes(`Conformance shard ${shard}`)) continue;
     try {
       const match = /^([a-f0-9]{64}):([A-Za-z0-9+/]+={0,2})$/.exec(packed[`SHARD_${shard}`] ?? '');
       if (!match) throw new Error('Missing or malformed shard output');
       const [, digest, encoded] = match;
-      const data = Buffer.from(encoded, 'base64');
+      const data = gunzipSync(Buffer.from(encoded, 'base64'), { maxOutputLength: maxShardBytes });
       if (sha256(data) !== digest) throw new Error('Shard digest mismatch');
       const verified = await verifyShard(packageRoot, group, data.toString('utf8'), identity);
-      rows.push(...verified.results);
+      if (!verified.trials) throw new Error('Missing shard diagnostics');
+      rows.push(...verified.result.results);
+      trials.push(...verified.trials);
     } catch {
       // Report only the shard ID. The invalid input could contain arbitrary text.
       console.warn(`::warning::Could not verify conformance shard ${shard}`);
     }
   }
-  return writeWeeklyResults(packageRoot, programs, output, identity, rows);
+  const missing = await writeWeeklyResults(packageRoot, programs, output, identity, rows);
+  const { digest } = await readChecked(output);
+  await writeTrialDiagnostics(dirname(output), identity, digest, trials);
+  return missing;
 }
 
 if (import.meta.main) {
   const [shardRoot, output] = process.argv.slice(2);
   if (!shardRoot || !output) throw new Error('Expected shard directory or --weekly and results file');
-  if (shardRoot === '--weekly') {
+  if (shardRoot === '--pack-shard') {
+    const { text } = await readChecked(output);
+    console.log(packWeeklyShard(text));
+  } else if (shardRoot === '--weekly') {
     if (!process.env.REUSED) throw new Error('Missing weekly plan');
     const reused = JSON.parse(gunzipSync(Buffer.from(process.env.REUSED, 'base64')).toString('utf8'));
     const successfulJobs = successfulShardJobs(JSON.parse(readFileSync(0, 'utf8')));

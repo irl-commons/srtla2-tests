@@ -72,21 +72,21 @@ export class Packet {
 
   readonly link: string;
   readonly data: Buffer;
-  readonly offset: number;
+  readonly receivedAt: number;
   readonly peer: Peer | null;
 
-  constructor(link: string, data: Buffer, offset = 0, peer: Peer | null = null) {
+  constructor(link: string, data: Buffer, receivedAt: number, peer: Peer | null = null) {
     this.link = link;
     this.data = data;
-    this.offset = offset;
+    this.receivedAt = receivedAt;
     this.peer = peer;
   }
 
-  json(): PacketRecord {
+  json(readStarted = 0): PacketRecord {
     return {
       link: this.link,
       bytes: this.data.toString('hex'),
-      offset_seconds: this.offset,
+      offset_seconds: this.receivedAt - readStarted,
       peer: this.peer,
       rules: Array.from(this.rules).sort(),
     };
