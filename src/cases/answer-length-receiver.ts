@@ -4,9 +4,10 @@ import { KEEPALIVE, wireType } from '../wire.ts';
 import type { Packet, Vectors } from '../wire.ts';
 import { longerAnswer, stampOf } from './answer-length.ts';
 
-const isKeepalive = (p: Packet) => p.data.length >= 2 && wireType(p.data) === KEEPALIVE;
 import { packetShape, registered } from './fixtures.ts';
 import { keepaliveOfLength } from './keepalive-lengths.ts';
+
+const isKeepalive = (p: Packet) => p.data.length >= 2 && wireType(p.data) === KEEPALIVE;
 
 export { keepaliveOfLength };
 
@@ -16,31 +17,45 @@ const reply = 0.5;
 // far, so judging it against the longest of them is exact, and a late answer can only make it more lenient.
 export const keepaliveLengths = [2, 3, 10, 11, 32, 38, 100, 1400] as const;
 
-// How long the suite listens, before its first request, for KEEPALIVEs that the receiver sends on its own.
-const idle = 3;
+// How long the suite listens, before its first request and after its last, for KEEPALIVEs that the receiver
+// sends on its own: as long as the requests take, so that a receiver that sends one at least every 5 seconds
+// shows it in one of the two windows.
+const idle = 5;
 
-// SEC-07: on a registered link, a quiet window first, then each KEEPALIVE from the shortest to the longest,
-// then a REG2 for the group and a REG1 from the registered address. Fails on an answer longer than its
-// request. Each KEEPALIVE of 10 bytes or more carries its own time stamp, so an answer that keeps it is
-// matched to it exactly. If the receiver sends KEEPALIVE on its own, only such answers count, and the 2- and
-// 3-byte KEEPALIVE are not judged. A pass needs an answer to the 10-byte KEEPALIVE and, from a receiver that
-// sends no KEEPALIVE on its own, to the 2-byte one: the lengths that some receivers pad.
+// Each KEEPALIVE of 10 bytes or more carries a time stamp of its own: 30 seconds in the past, so that no
+// KEEPALIVE the receiver stamps with its clock has it, plus the request's place in the list.
+export const stampAge = 30_000;
+export const requestStamp = (base: number, index: number) => base + index + 1;
+
+// SEC-07: on a registered link, a quiet window, then each KEEPALIVE from the shortest to the longest, then a
+// REG2 for the group, a REG1 from the registered address, and a second quiet window. Fails on an answer
+// longer than its request. An answer that keeps the time stamp of a request answers that request. If the
+// receiver sent KEEPALIVE in neither quiet window, a KEEPALIVE without the stamp of any request also counts
+// as an answer to the request whose window it came in. Otherwise only stamped answers count, and the 2- and
+// 3-byte KEEPALIVE are not judged. A pass needs an answer to the 10-byte KEEPALIVE and, from a quiet
+// receiver, to the 2-byte one: the lengths that some receivers pad.
 export async function rxAnswerLength(s: Script, vectors: Vectors) {
   const group = await registered(s, vectors);
-  const quiet = !(await s.read('idle', idle)).some((p) => p.link === 'a' && isKeepalive(p));
-  const answered = new Map<number, Packet[]>();
+  const before = await s.read('idle', idle);
+  const base = s.wallMillis(-stampAge);
+  const sent: { length: number; stamp?: string; window: Packet[] }[] = [];
   for (const [i, length] of keepaliveLengths.entries()) {
-    const request = keepaliveOfLength(length, i + 1);
+    const request = keepaliveOfLength(length, requestStamp(base, i));
     s.send('a', request);
-    const stamp = stampOf(request);
-    const answers = (await s.read(`keepalive-${length}`, reply))
-      .filter((p) => p.link === 'a' && isKeepalive(p) && (quiet || (stamp !== undefined && stampOf(p.data) === stamp)));
-    answered.set(length, answers);
+    const window = (await s.read(`keepalive-${length}`, reply)).filter((p) => p.link === 'a' && isKeepalive(p));
+    sent.push({ length, stamp: stampOf(request), window });
   }
   s.send('a', group);
   await s.read('reg2', reply);
   s.send('a', vectors['reg1']);
   await s.read('reg1', reply);
+  const after = await s.read('idle-after', idle);
+  const quiet = ![...before, ...after].some((p) => p.link === 'a' && isKeepalive(p));
+  const stamps = new Set(sent.flatMap(({ stamp }) => (stamp ? [stamp] : [])));
+  const answered = new Map(sent.map(({ length, stamp, window }) => [length, window.filter((p) => {
+    const kept = stampOf(p.data);
+    return (stamp !== undefined && kept === stamp) || (quiet && (kept === undefined || !stamps.has(kept)));
+  })]));
   const longer = longerAnswer(s.trace, { quiet });
   if (longer) {
     const { answer, longestRequest } = longer;

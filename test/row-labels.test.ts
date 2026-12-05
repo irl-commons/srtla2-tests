@@ -276,9 +276,11 @@ test('measurements belong only to the measured label and must be whole counts', 
   const good = { sent: 2000, answered: 2000, drops_from_second: null, answered_after_pause: true, slow_seconds: [] };
   const base = { program: receiver.name, role: receiver.role, rule: 'SEC-06' } as const;
   assert.doesNotThrow(() => formatLabels(identity, 'f'.repeat(64), [row], [{ ...base, label: 'measured', measurements: [good] }]));
+  assert.doesNotThrow(() => formatLabels(identity, 'f'.repeat(64), [row], [{ ...base, label: 'measured', measurements: [good], exits_after_seconds: 3 }]));
   for (const bad of [
     { ...base, label: 'measured' },
     { ...base, label: 'not exercised', measurements: [good] },
+    { ...base, label: 'measured', measurements: [] },
     { ...base, label: 'measured', measurements: [{ ...good, answered: -1 }] },
     { ...base, label: 'measured', measurements: [{ ...good, extra: 1 }] },
   ]) {
@@ -286,13 +288,17 @@ test('measurements belong only to the measured label and must be whole counts', 
   }
 });
 
-test('a measured row with a trial in which the receiver exited is not exercised, and no trials give no label', () => {
+test('a measured row keeps the counts of the trials that finished and gives the earliest exit', () => {
   const measurement = { sent: 2000, answered: 2000, drops_from_second: null, answered_after_pause: true, slow_seconds: [] };
   const ok = { status: 'observation' as Status, measurement };
-  const exited = { status: 'inconclusive' as Status, reason: 'program_exited' as const, exit: { at_seconds: 3, step: 'burst-10' } };
-  const withExit = { ...runsOf('rx-reg-burst', ['SEC-06'], [ok, exited, ok]), observe: true };
+  const exited = (at: number) => ({ status: 'inconclusive' as Status, reason: 'program_exited' as const, exit: { at_seconds: at, step: 'burst-10' } });
+  const withExit = { ...runsOf('rx-reg-burst', ['SEC-06'], [ok, exited(3), ok]), observe: true };
   const { labels } = labelled(receiver, [withExit]);
-  assert.deepEqual(labels.map(({ rule, label, exits_after_seconds }) => [rule, label, exits_after_seconds]), [['SEC-06', 'not exercised', 3]]);
+  assert.deepEqual(labels.map(({ rule, label, exits_after_seconds, measurements }) => [rule, label, exits_after_seconds, measurements?.length]),
+    [['SEC-06', 'measured', 3, 2]]);
+  const allExited = { ...runsOf('rx-reg-burst', ['SEC-06'], [exited(4), exited(3), exited(5)]), observe: true };
+  assert.deepEqual(labelled(receiver, [allExited]).labels.map(({ rule, label, exits_after_seconds, measurements }) =>
+    [rule, label, exits_after_seconds, measurements]), [['SEC-06', 'not exercised', 3, undefined]]);
   const none = labelsFor(receiver, [{ ...runsOf('rx-reg-burst', ['SEC-06'], []), observe: true }],
     [{ program: receiver.name, role: receiver.role, commit: receiver.commit, rule: 'SEC-06', verdict: 'inconclusive', runs: 3, date }]);
   assert.deepEqual(none, []);

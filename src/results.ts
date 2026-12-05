@@ -30,7 +30,7 @@ export interface RowLabel {
   label: RowLabelKind;
   // For "blocked": the failed rules this row's cases need.
   blocked_by?: string[];
-  // For "not exercised": the earliest exit, in seconds after the trial started.
+  // For "not exercised", and for "measured" when a trial exited: the earliest exit, in seconds after the trial started.
   exits_after_seconds?: number;
   // For "measured": what each trial counted, for a rule that names no number to judge it by.
   measurements?: Measurement[];
@@ -99,17 +99,15 @@ export function labelsFor(
     if (row.verdict !== 'inconclusive') continue;
     const base = { program: profile.name, role: profile.role, rule: row.rule };
     const ruleCases = cases.filter((test) => test.rules.includes(row.rule));
-    // A measured row carries the counts of every trial; a row with a trial that has none (the program
-    // exited, or the harness failed) is labelled like any other below.
-    if (ruleCases.length && ruleCases.every((test) => suite.find((item) => item.name === test.case)?.measured &&
-      test.rounds.length && test.rounds.every((round) => round.measurement))) {
-      const measurements = ruleCases.flatMap((test) => test.rounds.map((round) => round.measurement!));
-      labels.push({ ...base, label: 'measured', measurements });
-      continue;
-    }
+    // A measured row carries the counts of each trial that has them. A trial in which the program exited keeps
+    // none; the earliest such exit is given beside the counts, and a row with no counts at all is not exercised.
     if (ruleCases.length && ruleCases.every((test) => suite.find((item) => item.name === test.case)?.measured)) {
-      const exits = ruleCases.flatMap((test) => test.rounds.flatMap((round) => (round.exit ? [round.exit.at_seconds] : [])));
-      if (exits.length) labels.push({ ...base, label: 'not exercised', exits_after_seconds: Math.min(...exits) });
+      const rounds = ruleCases.flatMap((test) => test.rounds);
+      const measurements = rounds.flatMap((round) => (round.measurement ? [round.measurement] : []));
+      const exits = rounds.flatMap((round) => (round.exit ? [round.exit.at_seconds] : []));
+      const exited = exits.length ? { exits_after_seconds: Math.min(...exits) } : {};
+      if (measurements.length) labels.push({ ...base, label: 'measured', measurements, ...exited });
+      else if (exits.length) labels.push({ ...base, label: 'not exercised', ...exited });
       continue;
     }
     const judged = cases.filter((test) => test.rules.includes(row.rule) && caseVerdict(test, row.rule) !== undefined);
@@ -209,9 +207,9 @@ export function formatLabels(
         !Array.isArray(blocked) || !blocked.length || blocked.some((other) => !failed(other)) ||
         blocked.some((other, index) => index > 0 && other <= blocked[index - 1])
       )) ||
-      (exits !== undefined && (label !== 'not exercised' || typeof exits !== 'number' || !Number.isFinite(exits) || exits < 0)) ||
+      (exits !== undefined && ((label !== 'not exercised' && label !== 'measured') || typeof exits !== 'number' || !Number.isFinite(exits) || exits < 0)) ||
       (measurements !== undefined) !== (label === 'measured') ||
-      (measurements !== undefined && (!Array.isArray(measurements) || !measurements.every(validMeasurement)))
+      (measurements !== undefined && (!Array.isArray(measurements) || !measurements.length || !measurements.every(validMeasurement)))
     ) throw new Error('Invalid or duplicate row label');
     seen.add(labelKey(entry));
     return {

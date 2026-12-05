@@ -11,6 +11,8 @@ import {
 } from '../operations.ts';
 import { expectShort, packetShape, registered, registerForTest } from './fixtures.ts';
 import { lengthForms, stampedForms, withLengths } from './keepalive-lengths.ts';
+import { stampOf } from './answer-length.ts';
+import { requestStamp, stampAge } from './answer-length-receiver.ts';
 
 const REPLY = 0.3;
 const ATTRIBUTION_WINDOW = 3;
@@ -27,22 +29,36 @@ const KEEPALIVE_FORMS = [
 ];
 
 // KA-03: the answer starts with all bytes of the KEEPALIVE. Bytes after them are a matter of SEC-07. A quiet
-// window comes first. If the receiver sends KEEPALIVE on its own, only a KEEPALIVE that starts with the type
-// and time stamp of the request is taken for its answer, and a form without a time stamp is not judged.
+// window comes before the requests and another after them. Each form with a time stamp carries one of its own
+// (see answer-length-receiver.ts), and a KEEPALIVE that keeps it answers that request. If the receiver sent
+// KEEPALIVE in neither quiet window, a KEEPALIVE without the stamp of any request also counts as an answer to
+// the request whose window it came in. Otherwise a form without a time stamp is not judged.
 async function rxKeepaliveEcho(forms: readonly string[], s: Script, vectors: Vectors) {
   await registered(s, vectors);
-  const quiet = !select(await s.read('keepalive-idle', ATTRIBUTION_WINDOW), KEEPALIVE, 'a').length;
-  let judged = 0;
-  for (const form of forms) {
-    const payload = vectors[form];
+  const before = await s.read('keepalive-idle', ATTRIBUTION_WINDOW);
+  const base = s.wallMillis(-stampAge);
+  const sent: { form: string; payload: Buffer; stamp?: string; replies: Packet[] }[] = [];
+  for (const [i, form] of forms.entries()) {
+    const payload = Buffer.from(vectors[form]);
     const stamped = stampedForms.has(form);
-    if (!quiet && !stamped) continue;
+    if (stamped) payload.writeBigUInt64BE(BigInt(requestStamp(base, i)), 2);
     s.send('a', payload);
-    const replies = select(await s.read(form, REPLY), KEEPALIVE, 'a', { rules: ['KA-03'] })
-      .filter((p) => quiet || p.data.subarray(0, 10).equals(payload.subarray(0, 10)));
-    require(replies.length, 'an answer to compare with the KEEPALIVE', [], { setup: true });
-    require(replies.every((p) => p.data.subarray(0, payload.length).equals(payload)),
-      `all bytes of ${form} at the start of the answer`, packetShape(replies));
+    sent.push({ form, payload, stamp: stamped ? stampOf(payload) : undefined, replies: select(await s.read(form, REPLY), KEEPALIVE, 'a') });
+  }
+  const after = await s.read('keepalive-idle-after', ATTRIBUTION_WINDOW);
+  const quiet = !select([...before, ...after], KEEPALIVE, 'a').length;
+  const stamps = new Set(sent.flatMap(({ stamp }) => (stamp ? [stamp] : [])));
+  let judged = 0;
+  for (const { form, payload, stamp, replies } of sent) {
+    if (!quiet && stamp === undefined) continue;
+    const answers = replies.filter((p) => {
+      const kept = stampOf(p.data);
+      return (stamp !== undefined && kept === stamp) || (quiet && (kept === undefined || !stamps.has(kept)));
+    });
+    answers.forEach((p) => p.rules.add('KA-03'));
+    require(answers.length, 'an answer to compare with the KEEPALIVE', [], { setup: true });
+    require(answers.every((p) => p.data.subarray(0, payload.length).equals(payload)),
+      `all bytes of ${form} at the start of the answer`, packetShape(answers));
     judged++;
   }
   if (!quiet) s.note(`The receiver sends KEEPALIVE on its own; ${judged} stamped forms judged`);

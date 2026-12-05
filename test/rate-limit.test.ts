@@ -83,3 +83,9 @@ test('SEC-06 keeps no counts from a trial in which the receiver exited', async (
   assert.equal(outcome.reason, 'program_exited');
   assert.equal(outcome.measurement, undefined);
 });
+
+test('an answer that arrived before the REG2 after the pause went out does not count', async () => {
+  const answers = fixture(Infinity, false) as Record<string, Answer[]>;
+  answers['after-pause'] = [['burst-0', '9211', -0.1]];
+  assert.equal((await record(answers)).answeredAfterPause, false);
+});

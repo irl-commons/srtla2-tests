@@ -45,9 +45,12 @@ export async function rxRegBurst(s: Script, _vectors: Vectors): Promise<BurstRec
     take(await s.read(`burst-${n / burst.batch}`, step));
   }
   take(await s.read('pause', burst.pauseSeconds));
+  // Only an answer on the port that sent the REG2 after the pause, and that arrived once it was out.
+  await s.flush();
+  const resent = s.transport.elapsed();
   s.send('burst-0', unknownGroup(total));
-  // Only an answer on the port that sent the REG2 after the pause.
-  const after = (await s.read('after-pause', burst.afterSeconds)).filter((p) => p.link === 'burst-0' && isAnswer(p));
+  const after = (await s.read('after-pause', burst.afterSeconds))
+    .filter((p) => p.link === 'burst-0' && isAnswer(p) && p.receivedAt >= resent);
   const start = sentAt[0];
   const inSecond = (times: number[], second: number) =>
     times.filter((at) => at >= start + second && at < start + second + 1).length;
