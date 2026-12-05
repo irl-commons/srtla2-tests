@@ -11,7 +11,7 @@ async function rxUnusedGroupLimit(s: Script, vectors: Vectors) {
   let request;
   const replies = [];
   for (const n of range(add(LIMIT_PROBES, 1))) {
-    link = `extra-${n}`;
+    link = `host-${n}`;
     request = add(add(header(REG1), writeInteger(n, 2, 'big')), bytes(254));
     s.send(link, request);
     replies.push([link, packetShape(await s.read(`group-${n}`, 0.08))]);
@@ -24,7 +24,7 @@ async function rxGroupLinkLimit(s: Script, vectors: Vectors) {
   const group = await registered(s, vectors);
   const replies = [];
   for (const n of range(1, add(LIMIT_PROBES, 1))) {
-    link = `extra-${n}`;
+    link = `host-${n}`;
     s.send(link, group);
     replies.push([link, packetShape(await s.read(link, 0.08))]);
   }

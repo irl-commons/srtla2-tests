@@ -37,6 +37,10 @@ try {
   assert.equal(peer.address, '127.0.0.11');
   receiver.send(expected, peer.port, peer.address);
   assert.ok((await traffic).some((packet) => packet.link === 'ip-path-8' && packet.data.equals(expected)));
+  const spread = once(receiver, 'message', { signal });
+  wire.send('host-16', expected, null);
+  const [, last] = await spread;
+  assert.equal(last.address, '127.0.0.36');
 } finally {
   receiver.close();
   await wire.close();

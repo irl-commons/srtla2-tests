@@ -146,6 +146,11 @@ export class Loopback implements Transport {
           if (!socket && /^ip-path-[1-8]$/.test(link)) {
             socket = await this.addSocket(link, `127.0.0.${Number(link.slice(8)) + 3}`);
           }
+          // One source address each, so a receiver's limit per source IP address (SEC-06)
+          // cannot stand in for the group and link limits these links probe.
+          if (!socket && /^host-(?:\d|1[0-6])$/.test(link)) {
+            socket = await this.addSocket(link, `127.0.0.${Number(link.slice(5)) + 20}`);
+          }
           target = link === 'endpoint' ? (peer ?? knownPeer) : [HOST, this.listenPort];
         } else if (link === 'endpoint') {
           socket = this.sockets.get(link);

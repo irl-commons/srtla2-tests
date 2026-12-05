@@ -95,3 +95,12 @@ The weekly run of `1e0413b` left 60 rows inconclusive. Its trial detail sorted t
 - **Reason:** A trial can be spoiled by the test side: a harness step that came too late for the case, such as a probe after 9.8 seconds in a 10-second case, or a harness socket error. Such a trial says nothing about the program, but only an event-loop stall led to a new attempt. The others stayed inconclusive.
 - **Frozen:** Only `event_loop_delay` led to a new attempt.
 - **Revised:** `fixture_timing` and `transport_error` lead to a new attempt too, within the same limits: up to three extra attempts per case and 24 per profile, whatever the trial showed. A case stays inconclusive for these reasons only if the limits run out. An observation spoiled in this way is inconclusive with its reason, so that it is run again too.
+
+## v5.4 · Rules from the protocol design
+
+### v5.4-01 · SEC-04 and SEC-05 · One source address per added link
+
+- **Rule:** SEC-06: "A receiver MUST limit, for each source IP address, how many REG1 and REG2 it handles in a given time, and drop the others without an answer." Rules that ask for an answer to a REG1 or REG2 apply only within this limit.
+- **Reason:** The receiver starts fresh for each trial, and every other receiver case sends at most four REG1 or REG2 per second from one address. The two limit observations sent 17 of them in about 1.4 seconds from 127.0.0.1. A receiver's limit per source address could then stand in for its limit on groups or links.
+- **Frozen:** The added links of `rx-unused-group-limit` and `rx-group-link-limit` used ports on 127.0.0.1.
+- **Revised:** Each added link has its own address, 127.0.0.20 to 127.0.0.36. Both cases stay observations without a verdict.
