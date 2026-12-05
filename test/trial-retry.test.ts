@@ -120,3 +120,20 @@ test('the profile limit stops re-runs across cases', async () => {
   assert.equal(second.calls, runs);
   assert.equal(verdict(attempts), 'inconclusive');
 });
+
+test('a trial that the harness spoiled is re-run like an event-loop stall', async () => {
+  const late: Outcome = { status: 'inconclusive', detail: 'late fixture', reason: 'fixture_timing' };
+  const socket: Outcome = { status: 'inconclusive', detail: 'socket', reason: 'transport_error' };
+  const lateControl: Outcome = { status: 'inconclusive', detail: '', reason: 'control_unavailable', control: late };
+  const budget = { retries: retriesPerProfile };
+  const trials = planned([late, passed, socket, lateControl, passed, passed]);
+  const attempts = await collectAttempts(trials.run, budget);
+  assert.equal(trials.calls, 6);
+  assert.deepEqual(counted(attempts), [false, true, false, false, true, true]);
+  assert.equal(verdict(attempts), 'pass');
+  assert.equal(budget.retries, retriesPerProfile - 3);
+  // A reason that the program causes is not re-run.
+  const program = planned([margin, margin, margin, passed]);
+  await collectAttempts(program.run, { retries: retriesPerProfile });
+  assert.equal(program.calls, runs);
+});

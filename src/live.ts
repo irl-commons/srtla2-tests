@@ -54,8 +54,13 @@ export function withTimingGuard(outcome: Outcome, maxEventLoopDelayNs?: number):
   return { ...outcome, maxEventLoopDelayNs };
 }
 
+// Reasons that come from the test host or harness, not from the program: a late harness step, a
+// harness socket failure, or an event-loop stall. Such a trial is run again, whatever it showed.
+export const harnessReasons: ReadonlySet<string> = new Set(['event_loop_delay', 'fixture_timing', 'transport_error']);
+
 export function hostVetoed({ reason, control }: Pick<Outcome, 'reason' | 'control'>): boolean {
-  return reason === 'event_loop_delay' || (reason === 'control_unavailable' && control?.reason === 'event_loop_delay');
+  return harnessReasons.has(reason ?? '') ||
+    (reason === 'control_unavailable' && harnessReasons.has(control?.reason ?? ''));
 }
 
 // Clean attempts count first; vetoed attempts fill the remaining places only when too few are clean.
@@ -199,7 +204,7 @@ export async function runCases(
       const text = JSON.stringify(receipt(outcome), null, 2) + '\n';
       if (typeof receipts === 'string') await writeFile(join(receipts, file), text, { mode: 0o600, flag: 'wx' });
       else receipts?.set(file, text);
-      const note = hostVetoed(outcome) ? ' (host timing, run again if the limits allow)' : '';
+      const note = hostVetoed(outcome) ? ' (test host or harness, run again if the limits allow)' : '';
       console.error(`${profile.name}.${profile.role} ${test.name} attempt ${attempt} ${outcome.status}${note}`);
       return { ...summary(outcome), ...(control ? { control: summary(control) } : {}) };
     }, budget);

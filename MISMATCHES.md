@@ -90,3 +90,9 @@ The weekly run of `1e0413b` left 60 rows inconclusive. Its trial detail sorted t
 - **Frozen:** No case asked about the group itself inside the 10 seconds.
 - **Revised:** The new case `rx-group-reg2-10s` registers a link with REG2, stays silent, and sends REG2 for the group 9.6 seconds after registration, before 9.8 seconds at the latest. REG_NGP to it fails TMO-05: the group was gone before the floor. Nothing had been sent to the SRT endpoint, so its loss cannot explain the removal. REG3 passes the case. No answer, or both answers, leaves it inconclusive.
 
+### v5.3.2-02 · Trials that the harness spoiled
+
+- **Reason:** A trial can be spoiled by the test side: a harness step that came too late for the case, such as a probe after 9.8 seconds in a 10-second case, or a harness socket error. Such a trial says nothing about the program, but only an event-loop stall led to a new attempt. The others stayed inconclusive.
+- **Frozen:** Only `event_loop_delay` led to a new attempt.
+- **Revised:** `fixture_timing` and `transport_error` lead to a new attempt too, within the same limits: up to three extra attempts per case and 24 per profile, whatever the trial showed. A case stays inconclusive for these reasons only if the limits run out.
+
