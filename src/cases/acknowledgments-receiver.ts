@@ -175,6 +175,7 @@ export const cases: readonly Case[] = [
     name: 'rx-ack-repeats',
     role: 'receiver',
     needs: ['ACK-02'],
+    neededPackets: ['a typed ACK to inspect', 'a typed ACK on both links'],
     rules: ['ACK-01'],
     play: (s, vectors) =>
       ackOrder({ other: OTHER, rule: RULE, sample: SAMPLE, sequences: SEQUENCES }, s, vectors),
@@ -189,6 +190,7 @@ export const cases: readonly Case[] = [
     name: 'rx-ack-tenth-packet-time',
     role: 'receiver',
     needs: ['ACK-02'],
+    neededPackets: ['a ten-entry ACK to time'],
     rules: ['ACK-06'],
     play: (s, vectors) => rxAckBatch({ entries: ENTRIES, rule: 'ACK-06', timing: TIMING_2 }, s, vectors),
   },
@@ -196,6 +198,7 @@ export const cases: readonly Case[] = [
     name: 'rx-ack-entries',
     role: 'receiver',
     needs: ['ACK-02'],
+    neededPackets: ['a complete typed ACK sample'],
     rules: ['ACK-05'],
     play: (s, vectors) =>
       rxAckEntries({ ordering: ORDERING, rule: 'ACK-05', sequences: SEQUENCES_2 }, s, vectors),
@@ -204,6 +207,7 @@ export const cases: readonly Case[] = [
     name: 'rx-ack-order',
     role: 'receiver',
     needs: ['ACK-02'],
+    neededPackets: ['a complete typed ACK sample'],
     rules: ['ACK-07'],
     play: (s, vectors) =>
       rxAckEntries({ ordering: ORDERING_2, rule: 'ACK-07', sequences: SEQUENCES_2 }, s, vectors),

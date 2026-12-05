@@ -75,9 +75,11 @@ async function rxKaAttribution(form: string, stamped: boolean, s: Script, vector
   const quiet = !sawKeepalive(control, vectors) && !sawKeepalive(s.receipt(), vectors);
   const probe = Buffer.from(vectors[form]);
   if (stamped) probe.writeBigUInt64BE(BigInt(s.wallMillis(-30000)), 2);
-  const sent = s.transport.elapsed();
   s.send('a', probe);
-  // Same-link control: the REG2 of the registered group, answered with REG3.
+  // Same-link control: the REG2 of the registered group, answered with REG3. Its time starts
+  // once the probe is out, so that nothing that arrived before the REG2 counts as its answer.
+  await s.flush();
+  const sent = s.transport.elapsed();
   s.send('a', group);
   const window = await s.read('probe', ATTRIBUTION_WINDOW);
   const replies = select(window, KEEPALIVE, 'a').filter((p) => validWitness(p.data, vectors));
@@ -102,7 +104,14 @@ async function rxKaAttribution(form: string, stamped: boolean, s: Script, vector
 }
 
 export const cases: readonly Case[] = [
-  { name: 'rx-keepalive-echo', role: 'receiver', rules: ['KA-03'], needs: ['KA-02'], play: rxKeepaliveEcho },
+  {
+    name: 'rx-keepalive-echo',
+    role: 'receiver',
+    rules: ['KA-03'],
+    needs: ['KA-02'],
+    neededPackets: ['an answer to evaluate its first ten bytes'],
+    play: rxKeepaliveEcho,
+  },
   {
     name: 'rx-keepalive-suffix',
     role: 'receiver',

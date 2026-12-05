@@ -79,7 +79,8 @@ const describe = (outcome: Outcome) =>
 
 export function reactionVerdict(bare: Outcome, padded: Outcome): Outcome {
   const detail = `Bare: ${describe(bare)}. Padded: ${describe(padded)}`;
-  if (!bare.reaction || !padded.reaction) {
+  // Only a counted, passed arm has a reaction to compare; a timing veto leaves the pair open.
+  if (!bare.reaction || !padded.reaction || bare.status !== 'passed' || padded.status !== 'passed') {
     const status = paddingVerdict(bare.status, padded.status);
     return status === 'inconclusive' ? { status, detail, reason: 'missing_witness' } : { status, detail };
   }

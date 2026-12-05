@@ -16,7 +16,7 @@ The weekly run of `1e0413b` left 60 rows inconclusive. Its trial detail sorted t
 
 - **Reason:** "Inconclusive" covered rows that cannot be decided from packets at all, rows that wait on a failed prerequisite, and rows whose condition never arose.
 - **Frozen:** One verdict per row: pass, fail or inconclusive.
-- **Revised:** `results.json` is unchanged. A new `labels.json` labels each inconclusive row whose trials show why it is undecided: `not observable`, `not exercised` (with `exits_after_seconds` when the program exited) or `blocked` (with `blocked_by`). The receiver ACK and ACK-format cases name ACK-02 as the rule they need. The KEEPALIVE echo, clock and response-time cases (KA-03, FMT-07, TMO-07) name KA-02.
+- **Revised:** `results.json` is unchanged. A new `labels.json` labels each inconclusive row whose trials show why it is undecided: `not observable`, `not exercised` (with `exits_after_seconds` when the program exited) or `blocked` (with `blocked_by`). The receiver ACK and ACK-format cases name ACK-02 as the rule they need. The KEEPALIVE echo, clock and response-time cases (KA-03, FMT-07, TMO-07) name KA-02. Each such case also names the packets that the needed rule governs, such as the KEEPALIVE answer in TMO-07. A row is `blocked` only when every trial lacks one of those packets; a missing REG1 offer in TMO-07, say, is not explained by KA-02.
 
 ### v5.3.1-03 · ERR-03 · No repeat
 
@@ -44,7 +44,7 @@ The weekly run of `1e0413b` left 60 rows inconclusive. Its trial detail sorted t
 
 - **Rule:** "A sender MUST treat a REG3, REG_ERR or REG_NGP … that is padded with zero bytes to 32 bytes like the one without padding …"
 - **Frozen:** Both arms were the REG-06 trial with a no-stimulus control. A sender that sends REG1 without REG_NGP had no usable control, so both arms and the pair were inconclusive.
-- **Revised:** The pair `tx-ngp-padding` compares two arms without a control: `tx-ngp-bare-reaction` and `tx-ngp-padded-reaction`. Each arm answers the latest registration packet of a fresh sender's first 1.5 seconds with REG_NGP: a REG2 probe if there is one, else REG1. It then records the first REG1 after it. A trial pair passes when both arms sent REG1 with delays within 0.5 s of each other, or neither did. Any other result fails. `tx-padded-ngp` is removed. `tx-bare-ngp` keeps judging REG-06.
+- **Revised:** The pair `tx-ngp-padding` compares two arms without a control: `tx-ngp-bare-reaction` and `tx-ngp-padded-reaction`. Each arm answers the latest registration packet of a fresh sender's first 1.5 seconds with REG_NGP: a REG2 probe if there is one, else REG1. It then records the first REG1 after it. A trial pair passes when both arms sent REG1 with delays within 0.5 s of each other, or neither did. Any other result fails. An arm that the host timing check set aside leaves its trial pair inconclusive. `tx-padded-ngp` is removed. `tx-bare-ngp` keeps judging REG-06.
 
 ### v5.3.1-07 · REG-06 and REG-14 · Senders that open with REG1
 
@@ -77,6 +77,6 @@ The weekly run of `1e0413b` left 60 rows inconclusive. Its trial detail sorted t
 
 ### v5.3.1-12 · TMO-01 · A live SRT endpoint beside the sibling link
 
-- **Reason:** The sibling cases kept both links active and let the SRT endpoint stay silent. A real SRT endpoint answers while data flows. A receiver may treat a silent endpoint as lost and end the group, which the rules allow ("Loss of the SRT endpoint"). The case then lost its working sibling and stayed inconclusive, although nothing in it concerned the link timers.
+- **Reason:** The sibling cases kept both links active and let the SRT endpoint stay silent. A real SRT endpoint answers while data flows. A receiver whose receive from the endpoint times out may count the endpoint as lost and end the group, which the rules leave to the receiver ("Loss of the SRT endpoint"). The case then lost its working sibling and stayed inconclusive, although nothing in it concerned the link timers.
 - **Frozen:** The endpoint sent nothing during the sibling cases.
-- **Revised:** Once the endpoint has seen the group's socket, it sends one SRT datagram back after each sibling probe. The rest of the case is unchanged.
+- **Revised:** Once a sibling probe has been forwarded, the endpoint sends one SRT datagram back to the socket that forwarded it, after each sibling probe. The rest of the case is unchanged.

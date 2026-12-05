@@ -74,8 +74,11 @@ function trialKind(round: Outcome): TrialKind {
 }
 
 function blockedBy(test: CaseRuns, failed: ReadonlySet<string>): string[] | undefined {
-  const needs = suite.find((item) => item.name === test.case)?.needs ?? [];
-  const missing = test.rounds.every((round) => round.status === 'inconclusive' && round.reason === 'missing_witness');
+  const fixture = suite.find((item) => item.name === test.case);
+  const needs = fixture?.needs ?? [];
+  const packets = fixture?.neededPackets ?? [];
+  const missing = test.rounds.every((round) => round.status === 'inconclusive' &&
+    round.reason === 'missing_witness' && packets.includes(round.label ?? ''));
   const blocking = needs.filter((rule) => failed.has(rule));
   return missing && blocking.length ? blocking : undefined;
 }

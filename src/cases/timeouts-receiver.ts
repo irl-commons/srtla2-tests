@@ -1,6 +1,6 @@
 import type { Case, Script } from '../oracle.ts';
 import { NotTestable, require } from '../oracle.ts';
-import type { Packet, Vectors } from '../wire.ts';
+import type { Packet, Peer, Vectors } from '../wire.ts';
 import {
   LINK_ACK,
   REG1,
@@ -167,6 +167,8 @@ async function rxResponseTiming({ rule }: { rule: string }, s: Script, vectors: 
       beforeLimit(elapsed, 1, `an answer to ${name} within one second`);
     }
   }
+  // Without a KEEPALIVE answer only, the timing depends on KA-02.
+  require(!truth(joined) || truth(heartbeat), 'a KEEPALIVE answer to time', [], { setup: true });
   require(truth(joined) && truth(heartbeat), 'an attributable answer to each type under test', {
     REG1: true,
     REG2: truth(joined),
@@ -220,18 +222,13 @@ async function dataProbe(s: Script, link: string, step: string, start: number, {
 
 // A live SRT endpoint answers while data flows. Without that, a receiver may treat the endpoint as
 // lost and end the group, which says nothing about link timers ({{endpoint}}).
-function endpointPeer(s: Script) {
-  for (const event of [...s.trace].reverse()) {
-    if (event.action !== 'read') continue;
-    const packet = event.packets.findLast((p) => p.link === 'endpoint' && p.peer);
-    if (packet) return packet.peer;
-  }
-  return undefined;
-}
-
-function answerFromEndpoint(s: Script, sequence: number) {
-  const peer = endpointPeer(s);
-  if (peer) s.send('endpoint', srtPacket(sequence), { peer });
+// The group's socket is the one that forwarded a probe of the given read.
+function forwardingPeer(s: Script, step: string, start: number): Peer | undefined {
+  const payloads = array(range(start, add(start, 10))).map((seq) => srtPacket(seq));
+  const read = s.trace.findLast((event) => event.action === 'read' && event.step === step);
+  if (read?.action !== 'read') return undefined;
+  return read.packets.find((p) => p.link === 'endpoint' && p.peer && payloads.some((data) => equal(p.data, data)))
+    ?.peer ?? undefined;
 }
 
 // DATA-06 lets a receiver pad a short SRT datagram from the endpoint with zero bytes.
@@ -300,6 +297,7 @@ async function rxLinkSibling(
   s: Script,
   vectors: Vectors,
 ) {
+  let endpoint: Peer | undefined;
   let last;
   let now;
   const [began, group] = await registerForTest(s, vectors, REG2, { sameAddress: true });
@@ -319,7 +317,8 @@ async function rxLinkSibling(
     require(truth(
       await dataProbe(s, 'b', `sibling-${i}`, multiply(100, i)),
     ), 'a working sibling throughout', i, { setup: true });
-    answerFromEndpoint(s, add(900, i));
+    endpoint ??= forwardingPeer(s, `sibling-${i}`, multiply(100, i));
+    if (endpoint) s.send('endpoint', srtPacket(add(900, i)), { peer: endpoint });
   }
   await awaitTime(s, 'wait-final', add(began, MEMBERSHIP_AGE));
   await timingWitness(s, began, MEMBERSHIP_AGE);
@@ -428,6 +427,7 @@ export const cases: readonly Case[] = [
     role: 'receiver',
     rules: ['TMO-07'],
     needs: ['KA-02'],
+    neededPackets: ['a KEEPALIVE answer to time'],
     play: (s, vectors) => rxResponseTiming({ rule: 'TMO-07' }, s, vectors),
   },
   {

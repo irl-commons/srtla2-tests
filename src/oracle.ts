@@ -22,6 +22,8 @@ export interface Case {
   readonly control?: Case['play'];
   // Rules whose failure leaves this case without the packet it judges.
   readonly needs?: readonly string[];
+  // The trial labels that name that packet as missing. Only these make a row blocked.
+  readonly neededPackets?: readonly string[];
   play(s: Script, vectors: Vectors): Promise<void>;
 }
 
@@ -43,6 +45,8 @@ export interface Transport {
   // Closes the harness listening socket for a while, so the sender's datagrams draw ICMP port
   // unreachable, then reopens it on the same port.
   interrupt?(seconds: number): Promise<void>;
+  // Resolves once every datagram sent so far has left the harness.
+  flush?(): Promise<void>;
 }
 
 interface SendEvent {
@@ -156,6 +160,11 @@ export class Script {
 
   react(reaction: Reaction): void {
     this.reaction = reaction;
+  }
+
+  // Waits until the datagrams sent so far are on the wire, where the transport queues them.
+  async flush(): Promise<void> {
+    await this.transport.flush?.();
   }
 
   // Interrupts the harness side of the wire, where the transport supports it.

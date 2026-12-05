@@ -179,6 +179,10 @@ export class Loopback implements Transport {
     return queued.map(({ link, data, peer, received }) => new Packet(link, data, received, peer));
   }
 
+  async flush(): Promise<void> {
+    await this.outgoing;
+  }
+
   // Sender trials only: with the listening socket closed, the kernel answers the sender's
   // datagrams with ICMP port unreachable, as when the far end of a path goes away for a moment.
   async interrupt(seconds: number): Promise<void> {

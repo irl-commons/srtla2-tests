@@ -84,12 +84,12 @@ test('a control that did not take the stimulus reads not exercised', () => {
 });
 
 test('a case without the packet a failed rule should have sent is blocked by that rule', () => {
-  const missing = three({ status: 'inconclusive', reason: 'missing_witness' });
+  const missing = (label: string) => three({ status: 'inconclusive', reason: 'missing_witness', label });
   const { rows, labels } = labelled(receiver, [
     runsOf('rx-ack-tenth-packet-trigger', ['ACK-02'], three({ status: 'failed' })),
-    runsOf('rx-ack-repeats', ['ACK-01'], missing),
-    runsOf('rx-ack-reserved', ['FMT-05'], missing),
-    runsOf('rx-keepalive-clock', ['FMT-07'], missing),
+    runsOf('rx-ack-repeats', ['ACK-01'], missing('a typed ACK to inspect')),
+    runsOf('rx-ack-reserved', ['FMT-05'], missing('an ACK to inspect')),
+    runsOf('rx-keepalive-clock', ['FMT-07'], missing('current-clock control answer')),
   ]);
   assert.deepEqual(rows.map(({ rule, verdict }) => [rule, verdict]), [
     ['ACK-02', 'fail'], ['ACK-01', 'inconclusive'], ['FMT-05', 'inconclusive'], ['FMT-07', 'inconclusive'],
@@ -99,17 +99,24 @@ test('a case without the packet a failed rule should have sent is blocked by tha
   ]);
   const passing = labelled(receiver, [
     runsOf('rx-ack-tenth-packet-trigger', ['ACK-02'], three({})),
-    runsOf('rx-ack-repeats', ['ACK-01'], missing),
+    runsOf('rx-ack-repeats', ['ACK-01'], missing('a typed ACK to inspect')),
   ]);
   assert.deepEqual(passing.labels, []);
   const keepalive = labelled(receiver, [
     runsOf('rx-ka-keepalive-timestamp', ['KA-02'], three({ status: 'failed' })),
-    runsOf('rx-keepalive-echo', ['KA-03'], missing),
-    runsOf('rx-keepalive-clock', ['FMT-07'], missing),
+    runsOf('rx-keepalive-echo', ['KA-03'], missing('an answer to evaluate its first ten bytes')),
+    runsOf('rx-keepalive-clock', ['FMT-07'], missing('current-clock control answer')),
+    runsOf('rx-control-response-time', ['TMO-07'], missing('a KEEPALIVE answer to time')),
   ]);
   assert.deepEqual(keepalive.labels.map(({ rule, label, blocked_by }) => [rule, label, blocked_by]), [
-    ['KA-03', 'blocked', ['KA-02']], ['FMT-07', 'blocked', ['KA-02']],
+    ['KA-03', 'blocked', ['KA-02']], ['FMT-07', 'blocked', ['KA-02']], ['TMO-07', 'blocked', ['KA-02']],
   ]);
+  // A packet that the failed rule does not govern is missing for another reason.
+  const offer = labelled(receiver, [
+    runsOf('rx-ka-keepalive-timestamp', ['KA-02'], three({ status: 'failed' })),
+    runsOf('rx-control-response-time', ['TMO-07'], missing('a matching offer to time or use for registration')),
+  ]);
+  assert.deepEqual(offer.labels, []);
 });
 
 test('a rule whose cases do not apply to the profile has no row', () => {
@@ -122,7 +129,8 @@ test('a rule whose cases do not apply to the profile has no row', () => {
 test('labels name inconclusive rows of the results beside them, and nothing else', () => {
   const { rows, labels } = labelled(receiver, [
     runsOf('rx-ack-tenth-packet-trigger', ['ACK-02'], three({ status: 'failed' })),
-    runsOf('rx-ack-repeats', ['ACK-01'], three({ status: 'inconclusive', reason: 'missing_witness' })),
+    runsOf('rx-ack-repeats', ['ACK-01'],
+      three({ status: 'inconclusive', reason: 'missing_witness', label: 'a typed ACK to inspect' })),
   ]);
   const digest = 'b'.repeat(64);
   const parsed = JSON.parse(formatLabels(identity, digest, rows, labels));

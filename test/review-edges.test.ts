@@ -100,7 +100,7 @@ test('KA-02 ignores a REG3 that arrived before the control went out', async () =
 test('a runtime report must carry its row labels from the runner through to the shard', () => {
   const profile = { name: 'BELABOX_srtla', role: 'receiver', commit: '37862da3d0c13b46956efd3f88877053293d97d6' } as const;
   const identity = testsIdentity('https://github.com/example/tests', 'a'.repeat(40));
-  const missing: Outcome = { status: 'inconclusive', reason: 'missing_witness', detail: 'no ACK', label: 'an ACK' };
+  const missing: Outcome = { status: 'inconclusive', reason: 'missing_witness', detail: 'no ACK', label: 'a typed ACK to inspect' };
   const cases: CaseRuns[] = suite.filter((item) => item.role === 'receiver').map(({ name, rules, control }) => ({
     case: name,
     rules,
@@ -117,4 +117,74 @@ test('a runtime report must carry its row labels from the runner through to the 
   assert.deepEqual(verifyRuntimeReport(runtime, identity, JSON.stringify(report)).labels, report.labels);
   const { labels: _, ...unlabelled } = report;
   assert.throws(() => verifyRuntimeReport(runtime, identity, JSON.stringify(unlabelled)), /row labels/);
+});
+
+test('FMT-03 leaves the pair open when host timing vetoed an arm', () => {
+  const arm = (reaction: Outcome['reaction']): Pick<CaseRuns, 'rounds'> => ({
+    rounds: Array.from({ length: runs }, () =>
+      summary(withTimingGuard({ status: 'passed', detail: 'raw', reaction }, 900_000_000))),
+  });
+  const byName = new Map([
+    ['tx-ngp-bare-reaction', arm({ kind: 'REG1', delay_seconds: 0.02 })],
+    ['tx-ngp-padded-reaction', arm({ kind: 'none' })],
+  ]);
+  const [pair] = pairRecords(byName).filter((record) => record.case === 'tx-ngp-padding');
+  assert.ok(pair.rounds.every((round) => round.status === 'inconclusive'), JSON.stringify(pair.rounds));
+});
+
+// A transport whose queued sends take time to leave, as on the loopback wire.
+class QueuedReplay extends FixtureReplay {
+  async flush(): Promise<void> {
+    (this as unknown as { now: number }).now += 0.01;
+  }
+}
+
+test('KA-02 times the REG2 control from when it leaves, after the probe', async () => {
+  const name = 'rx-ka-keepalive-bare';
+  const control = await assess(
+    { ...fixture(name), control: undefined, play: fixture(name).control! },
+    new FixtureReplay(examples[name].controlAnswers!), vectors,
+  );
+  const answers = example(name);
+  answers.probe = [['a', '9202', -0.005]];
+  const outcome = await assess(fixture(name), new QueuedReplay(answers), vectors, { control });
+  assert.equal(outcome.status, 'inconclusive', outcome.detail);
+});
+
+test('REG-02 new-id-late counts a startup REG2 with another Sender ID', async () => {
+  const name = 'tx-attempt-new-id-late';
+  const answers = example(name);
+  const [initial] = answers['startup-0'];
+  const probe = '9201' + 'ab'.repeat(256);
+  answers['startup-0'] = [initial, [initial[0], probe, 0.01, ...initial.slice(3)] as unknown as Answer];
+  answers['attempt-transition'] = [['b', initial[1], 1.1]];
+  const outcome = await play(name, { 'startup-0': answers['startup-0'], 'attempt-transition': answers['attempt-transition'] });
+  assert.notEqual(outcome.status, 'not applicable', outcome.detail);
+});
+
+test('TMO-01 sibling cases answer the socket that forwarded the probe, not a later stranger', async () => {
+  const name = 'rx-sibling-keepalive-bare';
+  const answers = example(name);
+  const forwarder = ['127.0.0.1', 40000] as const;
+  const stranger = ['127.0.0.1', 41000] as const;
+  answers['sibling-1'] = [...answers['sibling-1'], ['endpoint', srtPacket(100).toString('hex'), 0, forwarder]];
+  answers['sibling-2'] = [...answers['sibling-2'], ['endpoint', srtPacket(5).toString('hex'), 0.01, stranger]];
+  const outcome = await play(name, answers);
+  const peers = outcome.trace?.flatMap((event) =>
+    event.action === 'send' && event.link === 'endpoint' ? [event.peer] : []);
+  assert.deepEqual(peers, Array.from({ length: 4 }, () => forwarder));
+});
+
+test('TMO-07 names a missing KEEPALIVE answer apart from other missing answers', async () => {
+  const name = 'rx-control-response-time';
+  const answers = example(name);
+  answers.keepalive = [];
+  const outcome = await play(name, answers);
+  assert.equal(outcome.label, 'a KEEPALIVE answer to time', outcome.detail);
+});
+
+test('every case that needs another rule names the packets that rule governs', () => {
+  for (const item of suite.filter((entry) => entry.needs?.length)) {
+    assert.ok(item.neededPackets?.length, item.name);
+  }
 });

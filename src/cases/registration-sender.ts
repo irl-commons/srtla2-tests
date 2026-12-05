@@ -405,11 +405,11 @@ async function txAttempt(
     } else {
       changed = equal(scenario, 'new-id-late');
       requests = regPackets(later, REG1);
-      // A sender that keeps its Sender ID across all its REG1s, including those of the startup
-      // read, never starts a new attempt, so a REG2 for an earlier attempt cannot arise.
+      // A sender that keeps its Sender ID in every REG1 and REG2 it sent, those of the startup
+      // read included, never starts a new attempt, so a REG2 for an earlier attempt cannot arise.
       if (
         truth(changed) && truth(requests) &&
-        [...regPackets(traffic, REG1), ...requests, ...regPackets(later, REG2)]
+        [...regPackets(traffic, REG1), ...regPackets(traffic, REG2), ...requests, ...regPackets(later, REG2)]
           .every((p) => equal(senderId(p), senderId(initial)))
       ) {
         throw new NotApplicable(
