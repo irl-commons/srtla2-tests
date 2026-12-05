@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { extraAttemptsPerCase, retriesPerProfile, runs, withTimingGuard } from '../src/live.ts';
 import type { CaseRuns } from '../src/live.ts';
@@ -40,6 +41,22 @@ test('a missing witness from an exited program reports the observed exit', async
   const outcome = await assess(test, new FixtureReplay({ start: [] }), vectors, { running: () => false });
   assert.equal(outcome.status, 'inconclusive');
   assert.equal(outcome.reason, 'program_exited');
+});
+
+test('an observation from an exited program notes the exit and stays a valid diagnostic', async () => {
+  const test = cases.find(({ name }) => name === 'tx-without-ack')!;
+  const { answers } = JSON.parse(readFileSync(new URL('answers.json', import.meta.url), 'utf8'))[test.name];
+  const outcome = await assess(test, new FixtureReplay(answers), vectors, { running: () => false, exitedAt: () => 3 });
+  assert.equal(outcome.status, 'observation');
+  assert.equal(outcome.exit, undefined);
+  assert.match(outcome.detail, /Program exited/);
+  const source = fixture();
+  const diagnostics = diagnosticsFor(profile, cases.map(({ name, rules }) => ({
+    case: name, rules, rounds: source.cases[name].map((trial) => (name === test.name ? outcome : {
+      status: trial.status, detail: '', ...(trial.control ? { control: { status: 'passed', detail: '' } } : {}),
+    })),
+  })) as CaseRuns[]);
+  assert.equal(verifyProfileTrials(profile, diagnostics).cases[test.name][0].exit_seconds, null);
 });
 
 test('trial diagnostics project only safe fields and retain fresh control timing', () => {

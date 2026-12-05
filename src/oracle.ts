@@ -229,6 +229,8 @@ export async function assess(
     status = 'observation';
     detail = script.observations.join('\n');
     reason = undefined;
+    // An observation has no verdict to explain; an exit stays in its notes.
+    exit = undefined;
   }
   const step = stepAt(script.trace);
   return {
