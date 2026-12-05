@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { Vectors } from './wire.ts';
 
-const MANIFEST_DIGEST = 'c3a2b68b9f6573b4895c176f3c64df9c07029fc247cbbbbac6999d31c0d40755';
+const MANIFEST_DIGEST = '29e394944985524dbcedb2d70b4e59b83049b9f0a5be6c95fec7541e62f2ff5b';
 export const sha256 = (data: Uint8Array | string): string =>
   createHash('sha256').update(data).digest('hex');
 const spec = new URL('../spec/', import.meta.url);

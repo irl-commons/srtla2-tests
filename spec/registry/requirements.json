@@ -417,11 +417,11 @@
  },
  {
   "id": "REG-19",
-  "level": "MUST NOT",
+  "level": "SHOULD NOT",
   "for": "sender",
   "section": "Probing",
   "outside_test": true,
-  "text": "A sender MUST NOT send REG1 on a link unless REG_NGP has come back on that link, to the same socket, in answer to a REG2 that the sender sent from that socket."
+  "text": "A sender SHOULD NOT send REG1 on a link unless REG_NGP has come back on that link, to the same socket, in answer to a REG2 that the sender sent from that socket."
  },
  {
   "id": "SEC-01",

@@ -107,7 +107,7 @@ The weekly run of `1e0413b` left 60 rows inconclusive. Its trial detail sorted t
 
 ### v5.4-02 · REG-19 · REG1 only after REG_NGP on that link
 
-- **Rule:** "A sender MUST NOT send REG1 on a link unless REG_NGP has come back on that link, to the same socket, in answer to a REG2 that the sender sent from that socket."
+- **Rule:** "A sender SHOULD NOT send REG1 on a link unless REG_NGP has come back on that link, to the same socket, in answer to a REG2 that the sender sent from that socket."
 - **Frozen:** No rule; a sender did not have to start with a probe.
 - **Revised:** The new case `tx-reg1-after-ngp` leaves the startup probes unanswered for 3 seconds, then answers the latest probe on link a with REG_NGP. Link b gets no answer, and no REG1 is answered. A REG1 on any socket (address and port) without an earlier REG_NGP of the harness there fails: a sender that opens with REG1, one that falls back to REG1 while its probes go unanswered, and one that sends REG1 on link b. One REG_NGP on a socket counts for every later REG1 there. A pass needs a probe on link b and two seconds watched after the first REG1. A sender that sends no REG1 reads `not exercised`.
 

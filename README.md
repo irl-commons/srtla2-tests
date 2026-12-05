@@ -1,8 +1,8 @@
 # SRTLA2 conformance tests
 
-This suite checks observable sender and receiver behavior against the frozen SRTLA2 v5.3 rules. It starts a fresh process for each trial, uses IPv4 loopback, and sends synthetic SRT and SRTLA2 datagrams.
+This suite checks observable sender and receiver behavior against the frozen SRTLA2 rules in `spec/`. Freeze v5.4 adds the rules on probing before REG1, a limit per source address, the length of answers and KEEPALIVE of any length. It starts a fresh process for each trial, uses IPv4 loopback, and sends synthetic SRT and SRTLA2 datagrams.
 
-The current suite freeze is v5.3.2. [MISMATCHES.md](MISMATCHES.md) lists every verdict change since the first freeze.
+The current suite freeze is v5.4. [MISMATCHES.md](MISMATCHES.md) lists every verdict change since the first freeze.
 
 SRTLA was created by the [BELABOX project](https://github.com/BELABOX/srtla).
 
@@ -10,7 +10,7 @@ SRTLA was created by the [BELABOX project](https://github.com/BELABOX/srtla).
 
 Use the Node.js 26 version named in `.node-version`. The runner executes TypeScript directly with no runtime dependencies. Run `node --test` to run the fixture, mutation, and result checks. To run the static check, use `npm ci --ignore-scripts` followed by `npm run typecheck`. Run `node src/cli.ts list` to see case IDs, roles, and rule IDs.
 
-The cases are grouped by protocol topic in `src/cases/`. Each of the 68 registry rows has a verdict, an observation, or a documented limit of what the packets can show. The part of the specification in this repository contains the packet registry, requirement registry, test vectors, and the original checksum manifest. The program IDs, roles, and source commits used in result rows come from `spec/program-ids.txt`.
+The cases are grouped by protocol topic in `src/cases/`. Each of the 71 registry rows has a verdict, an observation, or a documented limit of what the packets can show. The part of the specification in this repository contains the packet registry, requirement registry, test vectors, and the original checksum manifest. The program IDs, roles, and source commits used in result rows come from `spec/program-ids.txt`.
 
 See [Add a program to the tests](programs/README.md#add-a-program) for the recipe, the startup profiles, and the checks to run before you open a PR.
 
@@ -52,6 +52,7 @@ The verdict in `results.json` stays `inconclusive` for every labelled row. Rows 
 
 ## Coverage limits
 
+- SEC-06 leaves the numbers of the limit to the receiver, so `rx-reg-burst` gives no verdict. It sends REG2 for unknown groups from 64 ports of one address, 250 per second for 8 seconds, and one more after a 15-second pause, and records how many got an answer. The rate is the burst the suite sends, not a limit it requires. IPv6 limits are not tested.
 - ACK-01 and ACK-05 cannot show how repeats are counted if the receiver sends no batch to inspect. Such rows are labelled `blocked` when ACK-02 failed. Checking ordering requires more than one observed ACK entry.
 - KA-02 attributes a same-link reply with the probe timestamp or a quiet no-stimulus control. Unsolicited traffic can make an untagged reply untestable. Silence fails KA-02 only when the receiver answered a same-link REG2, sent with the probe, with REG3 within 2 s. Without that control it stays inconclusive. REG-09 uses the same reading, with a stamped KEEPALIVE as the same-link control.
 - TMO-01 and TMO-05 need a forwarding or link ACK witness to test membership after REG1 alone. A path observable only after REG2 makes the REG1-only case untestable. The TMO-05 cases cover the registration floor.
