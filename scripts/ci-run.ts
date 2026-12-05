@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadRuntimeProfiles, startRuntime, verifyRuntimeReport } from './ci-runtime.ts';
+import { allowedCpus, loadRuntimeProfiles, startRuntime, verifyRuntimeReport, workerCpuSets } from './ci-runtime.ts';
 import { formatResults, testsIdentity } from '../src/results.ts';
 import { sha256 } from '../src/spec.ts';
 
@@ -17,16 +17,17 @@ async function runShard(indexPath: string, output: string, expected: string[]): 
   const completed: ReturnType<typeof verifyRuntimeReport>[] = [];
   profiles.sort((left, right) => Number(right.role === 'sender') - Number(left.role === 'sender'));
   let cursor = 0;
-  async function worker() {
+  const cpuSets = workerCpuSets(allowedCpus(await readFile('/proc/self/status', 'utf8')), 2);
+  async function worker(cpus: string) {
     while (cursor < profiles.length) {
       const profile = profiles[cursor++];
-      const trial = startRuntime(profile);
+      const trial = startRuntime(profile, cpus);
       trial.child.stderr?.pipe(process.stderr, { end: false });
       const { stdout } = await trial;
       completed.push(verifyRuntimeReport(profile, identity, stdout));
     }
   }
-  const workers = await Promise.allSettled([worker(), worker()]);
+  const workers = await Promise.allSettled(cpuSets.map(worker));
   for (const worker of workers) if (worker.status === 'rejected') throw worker.reason;
   const coverage = completed
     .map((item) => item.coverage)

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { runs, withTimingGuard } from '../src/live.ts';
+import { extraAttemptsPerCase, retriesPerProfile, runs, withTimingGuard } from '../src/live.ts';
 import type { CaseRuns } from '../src/live.ts';
 import { assess, FixtureReplay } from '../src/oracle.ts';
 import type { Outcome } from '../src/oracle.ts';
@@ -74,4 +74,104 @@ test('trial diagnostics reject missing trials, invalid codes and incompatible de
     const malformed = { ...source.cases, [name]: [replacement, ...source.cases[name].slice(1)] };
     assert.throws(() => verifyProfileTrials(profile, { ...source, cases: malformed }), /Invalid trial/);
   }
+});
+
+function withAttempts(name: string, attempts: { status: Outcome['status']; delay?: number; counted: boolean }[]) {
+  const source = fixture();
+  const entries = attempts.map(({ status, delay, counted }) => {
+    const outcome = withTimingGuard({ status, detail: '' }, delay);
+    return {
+      status: outcome.status,
+      reason: outcome.reason ?? null,
+      max_event_loop_delay_ns: outcome.maxEventLoopDelayNs ?? null,
+      counted,
+    };
+  });
+  return { ...source, cases: { ...source.cases, [name]: entries } };
+}
+
+test('trial diagnostics keep every attempt and mark the three that count', () => {
+  const name = cases.find(({ control }) => !control)!.name;
+  const source = fixture();
+  assert.ok(Object.values(source.cases).every((trials) => trials.every((trial) => trial.counted === true)));
+  const retried = withAttempts(name, [
+    { status: 'passed', delay: 12_000_000, counted: true },
+    { status: 'passed', delay: 51_000_000, counted: false },
+    { status: 'passed', delay: 13_000_000, counted: true },
+    { status: 'passed', delay: 11_000_000, counted: true },
+  ]);
+  const safe = verifyProfileTrials(profile, retried);
+  assert.equal(safe.cases[name].length, 4);
+  assert.deepEqual(safe.cases[name].map((trial) => trial.counted), [true, false, true, true]);
+  assert.equal(safe.cases[name][1].reason, 'event_loop_delay');
+});
+
+test('trial diagnostics reject re-runs that break the counting rule', () => {
+  const name = cases.find(({ control }) => !control)!.name;
+  const clean = (counted = true) => ({ status: 'passed' as const, delay: 12_000_000, counted });
+  const vetoed = (counted = false) => ({ status: 'passed' as const, delay: 51_000_000, counted });
+  for (const attempts of [
+    [clean(), vetoed(true), clean(), clean(false)],
+    [clean(), clean(), clean(), clean(false)],
+    [clean(), clean(), vetoed(), clean(), clean(false)],
+    [clean(), vetoed(), clean(), clean(false)],
+    [vetoed(true), vetoed(true), vetoed(true), vetoed(), vetoed(), vetoed(), vetoed()],
+    [{ status: 'failed' as const, delay: 12_000_000, counted: true }, clean(), clean(), clean()],
+  ]) {
+    assert.throws(() => verifyProfileTrials(profile, withAttempts(name, attempts)), /Invalid case attempts|Incomplete case/);
+  }
+});
+
+test('trial diagnostics reject more re-runs than the profile allows', () => {
+  const source = fixture();
+  const retried = cases.filter(({ control }) => !control).slice(0, retriesPerProfile + 1);
+  const casesWithRetries = { ...source.cases };
+  for (const { name } of retried) {
+    casesWithRetries[name] = [
+      { status: 'inconclusive', reason: 'event_loop_delay', max_event_loop_delay_ns: 51_000_000, counted: false },
+      ...source.cases[name],
+    ];
+  }
+  assert.throws(() => verifyProfileTrials(profile, { ...source, cases: casesWithRetries }), /Invalid case attempts/);
+});
+
+const vetoedEntry = { status: 'inconclusive', reason: 'event_loop_delay', max_event_loop_delay_ns: 51_000_000 } as const;
+const cleanEntry = { status: 'passed', reason: null, max_event_loop_delay_ns: 12_000_000 } as const;
+
+test('trial diagnostics reject a case that stopped re-running while the profile still had re-runs', () => {
+  const source = fixture();
+  const plain = cases.filter(({ control }) => !control);
+  const early = [
+    { ...cleanEntry, counted: true }, { ...vetoedEntry, counted: true }, { ...cleanEntry, counted: true },
+  ];
+  assert.throws(
+    () => verifyProfileTrials(profile, { ...source, cases: { ...source.cases, [plain[0].name]: early } }),
+    /Invalid case attempts/,
+  );
+  // The same early stop is valid once earlier cases have used every re-run.
+  const spent = { ...source.cases };
+  const per = extraAttemptsPerCase;
+  const users = plain.slice(0, Math.ceil(retriesPerProfile / per));
+  let left = retriesPerProfile;
+  for (const { name } of users) {
+    const extra = Math.min(per, left);
+    left -= extra;
+    spent[name] = [
+      ...Array.from({ length: extra }, () => ({ ...vetoedEntry, counted: false })),
+      ...source.cases[name],
+    ];
+  }
+  const last = plain[users.length].name;
+  spent[last] = early;
+  assert.doesNotThrow(() => verifyProfileTrials(profile, { ...source, cases: spent }));
+});
+
+test('trial diagnostics reject a counted trial whose fresh control did not pass', () => {
+  const source = fixture();
+  const name = cases.find(({ control }) => control)!.name;
+  const mispaired = source.cases[name].map((trial) => ({ ...trial, control: { ...vetoedEntry } }));
+  assert.throws(
+    () => verifyProfileTrials(profile, { ...source, cases: { ...source.cases, [name]: mispaired } }),
+    /Invalid trial diagnostic/,
+  );
 });

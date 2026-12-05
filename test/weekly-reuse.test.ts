@@ -27,7 +27,7 @@ const coverage = Object.fromEntries(cases.map(({ name }) => [name, 3]));
 const rules = [...new Set(cases.filter((item) => !item.observe).flatMap((item) => item.rules))];
 const trial = { status: 'passed', reason: null, max_event_loop_delay_ns: 12_000_000 };
 const directTrials = Object.fromEntries(cases.map(({ name, control }) => [
-  name, Array.from({ length: 3 }, () => ({ ...trial, ...(control ? { control: trial } : {}) })),
+  name, Array.from({ length: 3 }, () => ({ ...trial, counted: true, ...(control ? { control: trial } : {}) })),
 ]));
 
 async function fixtures(root: string) {
@@ -129,6 +129,7 @@ test('a partial result keeps verified shards and a later run combines retained a
     const firstTrials = JSON.parse((await readChecked(join(source, 'trials.json'))).text);
     assert.deepEqual(firstTrials, {
       tests: first, results_sha256: file.digest, event_loop_limit_ns: 50_000_000,
+      extra_attempts_per_case: 3, retries_per_profile: 24,
       profiles: [{ program: passing.programs[0], role: 'receiver', cases: directTrials }],
     });
 

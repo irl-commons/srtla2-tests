@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { plan } from '../scripts/ci-plan.ts';
+import { allowedCpus, dockerArgs, runtimeArgs, workerCpuSets } from '../scripts/ci-runtime.ts';
 
 test('build planning keeps both roles together and rejects a different source pin', async () => {
   const root = await mkdtemp(join(tmpdir(), 'srtla-plan-'));
@@ -47,4 +48,26 @@ test('the weekly plan gives the GStreamer build a dedicated shard', async () => 
   const programs = shards.flatMap((shard) => shard.programs).sort();
   assert.deepEqual(programs, (await plan(root, 1))[0].programs.toSorted());
   assert.ok(programs.includes('rainmanjam_polyemesis'));
+});
+
+test('each concurrent profile gets its own CPU set and no CPU quota', () => {
+  assert.deepEqual(allowedCpus('Name:\tnode\nCpus_allowed_list:\t0-3\n'), [0, 1, 2, 3]);
+  assert.deepEqual(allowedCpus('Cpus_allowed_list:\t4-5,8,10-11\n'), [4, 5, 8, 10, 11]);
+  assert.throws(() => allowedCpus('Name:\tnode\n'), /CPU/);
+  assert.deepEqual(workerCpuSets([0, 1, 2, 3], 2), ['0,1', '2,3']);
+  assert.deepEqual(workerCpuSets([4, 5, 6, 7, 9], 2), ['4,5', '6,7']);
+  assert.deepEqual(workerCpuSets([2, 3], 2), ['2', '3']);
+  assert.throws(() => workerCpuSets([0], 2), /CPU/);
+  const args = runtimeArgs(
+    {
+      repo: '/repo', launcher: '/repo/programs/launch.ts', parentNamespace: 'net:[1]', uid: 1001, gid: 1001,
+      identity: { repository: 'https://github.com/example/tests', commit: 'a'.repeat(40), spec: 'b'.repeat(64) },
+    },
+    { id: 'example_program', role: 'sender', commit: 'c'.repeat(40), start: '/start.json', artifact: '/a', image: 'sha256:x' },
+  );
+  assert.ok(!args.includes('--cpus'));
+  assert.ok(!args.includes('--cpuset-cpus'));
+  const started = dockerArgs({ id: 'example_program', role: 'sender', commit: 'c'.repeat(40), args }, '2-3');
+  assert.deepEqual(started.slice(0, 3), ['run', '--cpuset-cpus', '2-3']);
+  assert.deepEqual(started.slice(3), args.slice(1));
 });

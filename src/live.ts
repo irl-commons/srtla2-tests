@@ -13,11 +13,19 @@ import { caseApplies, paddingPairs, paddingTrialVerdict, suite } from './suite.t
 
 export const runs = 3;
 export const eventLoopLimitNs = 50_000_000;
+// A trial vetoed only for host timing is run again, within these limits.
+export const extraAttemptsPerCase = 3;
+export const retriesPerProfile = 24;
+
+export interface Attempt extends Outcome {
+  counted: boolean;
+}
 
 export interface CaseRuns {
   readonly case: string;
   readonly rules: readonly string[];
   readonly rounds: readonly Outcome[];
+  readonly attempts?: readonly Attempt[];
   readonly observe?: boolean;
 }
 
@@ -42,6 +50,35 @@ export function withTimingGuard(outcome: Outcome, maxEventLoopDelayNs?: number):
     };
   }
   return { ...outcome, maxEventLoopDelayNs };
+}
+
+export function hostVetoed({ reason, control }: Pick<Outcome, 'reason' | 'control'>): boolean {
+  return reason === 'event_loop_delay' || (reason === 'control_unavailable' && control?.reason === 'event_loop_delay');
+}
+
+// Clean attempts count first; vetoed attempts fill the remaining places only when too few are clean.
+export function countAttempts<T extends Pick<Outcome, 'reason' | 'control'>>(attempts: readonly T[]): boolean[] {
+  let vetoedPlaces = Math.max(0, runs - attempts.filter((attempt) => !hostVetoed(attempt)).length);
+  return attempts.map((attempt) => !hostVetoed(attempt) || vetoedPlaces-- > 0);
+}
+
+export async function collectAttempts(
+  run: (attempt: number) => Promise<Outcome>,
+  budget: { retries: number },
+): Promise<Attempt[]> {
+  const outcomes: Outcome[] = [];
+  let clean = 0;
+  while (clean < runs && outcomes.length < runs + extraAttemptsPerCase) {
+    if (outcomes.length >= runs) {
+      if (budget.retries <= 0) break;
+      budget.retries--;
+    }
+    const outcome = await run(outcomes.length + 1);
+    outcomes.push(outcome);
+    if (!hostVetoed(outcome)) clean++;
+  }
+  const counted = countAttempts(outcomes);
+  return outcomes.map((outcome, index) => ({ ...outcome, counted: counted[index] }));
 }
 
 async function trial(test: Case, profile: Profile, control?: Outcome): Promise<Outcome> {
@@ -108,21 +145,23 @@ export async function runCases(
   if (receipts) await mkdir(receipts, { mode: 0o700 });
   const result = [];
   const byName = new Map<string, CaseRuns>();
+  const budget = { retries: retriesPerProfile };
   for (const test of tests) {
-    const rounds = [];
-    for (let repeat = 1; repeat <= runs; repeat++) {
+    const attempts = await collectAttempts(async (attempt) => {
       const control = test.control
         ? await trial({ ...test, observe: false, control: undefined, play: test.control }, profile)
         : undefined;
       const outcome = await trial(test, profile, control);
       if (receipts) {
-        const path = join(receipts, `${test.name}.${repeat}.json`);
+        const path = join(receipts, `${test.name}.${attempt}.json`);
         await writeFile(path, JSON.stringify(outcome, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
       }
-      rounds.push({ ...summary(outcome), ...(control ? { control: summary(control) } : {}) });
-      console.error(`${profile.name}.${profile.role} ${test.name} ${repeat}/${runs} ${outcome.status}`);
-    }
-    const record = { case: test.name, rules: test.rules, rounds, observe: test.observe };
+      const note = hostVetoed(outcome) ? ' (host timing, run again if the limits allow)' : '';
+      console.error(`${profile.name}.${profile.role} ${test.name} attempt ${attempt} ${outcome.status}${note}`);
+      return { ...summary(outcome), ...(control ? { control: summary(control) } : {}) };
+    }, budget);
+    const rounds = attempts.filter((attempt) => attempt.counted);
+    const record = { case: test.name, rules: test.rules, rounds, attempts, observe: test.observe };
     byName.set(test.name, record);
     result.push(
       pairArms.has(test.name)

@@ -36,7 +36,7 @@ interface BuildEntry {
   recipe_digest: string;
 }
 
-interface Runtime {
+export interface Runtime {
   repo: string;
   launcher: string;
   parentNamespace: string;
@@ -45,7 +45,7 @@ interface Runtime {
   identity: TestsIdentity;
 }
 
-interface ProgramRuntime {
+export interface ProgramRuntime {
   id: string;
   role: Role;
   commit: string;
@@ -54,7 +54,7 @@ interface ProgramRuntime {
   image: string;
 }
 
-function runtimeArgs(runtime: Runtime, program: ProgramRuntime): string[] {
+export function runtimeArgs(runtime: Runtime, program: ProgramRuntime): string[] {
   const { repo, launcher, parentNamespace, uid, gid, identity } = runtime;
   const { id, role, commit, start, artifact, image } = program;
   const mount = (source: string, target: string) => [
@@ -71,8 +71,6 @@ function runtimeArgs(runtime: Runtime, program: ProgramRuntime): string[] {
     '0:0',
     '--memory',
     '1g',
-    '--cpus',
-    '1',
     '--pids-limit',
     '256',
     '--cap-drop',
@@ -183,8 +181,31 @@ export async function loadRuntimeProfiles(
   return profiles;
 }
 
-export function startRuntime({ args }: RuntimeProfile) {
-  return exec('docker', args, { maxBuffer: 1024 * 1024 });
+// The CPUs this process may use, from the Cpus_allowed_list line of /proc/self/status.
+export function allowedCpus(status: string): number[] {
+  const list = /^Cpus_allowed_list:\s*(\S+)\s*$/m.exec(status)?.[1];
+  if (!list || !/^\d+(-\d+)?(,\d+(-\d+)?)*$/.test(list)) throw new Error('Cannot read the allowed CPU list');
+  return list.split(',').flatMap((range) => {
+    const [first, last = first] = range.split('-').map(Number);
+    return Array.from({ length: last - first + 1 }, (_, offset) => first + offset);
+  });
+}
+
+// Each concurrent profile gets its own cores. A CPU quota (--cpus) pauses the whole container,
+// including the runner's event loop, once a multi-threaded program start uses it up.
+export function workerCpuSets(cpus: readonly number[], workers: number): string[] {
+  const size = Math.floor(cpus.length / workers);
+  if (size < 1) throw new Error(`Need at least one CPU per profile worker, found ${cpus.length} for ${workers}`);
+  return Array.from({ length: workers }, (_, worker) => cpus.slice(worker * size, (worker + 1) * size).join(','));
+}
+
+export function dockerArgs({ args }: RuntimeProfile, cpus: string): string[] {
+  if (args[0] !== 'run') throw new Error('Expected docker run arguments');
+  return ['run', '--cpuset-cpus', cpus, ...args.slice(1)];
+}
+
+export function startRuntime(profile: RuntimeProfile, cpus: string) {
+  return exec('docker', dockerArgs(profile, cpus), { maxBuffer: 1024 * 1024 });
 }
 
 export function verifyRuntimeReport({ id, role, commit }: RuntimeProfile, identity: TestsIdentity, stdout: string) {
