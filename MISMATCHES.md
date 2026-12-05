@@ -100,20 +100,20 @@ The weekly run of `1e0413b` left 60 rows inconclusive. Its trial detail sorted t
 
 ### v5.4-01 · SEC-04 and SEC-05 · One source address per added link
 
-- **Rule:** SEC-06: "A receiver MUST limit, for each source IP address, how many REG1 and REG2 it handles in a given time, and drop the others without an answer." Rules that ask for an answer to a REG1 or REG2 apply only within this limit.
+- **Rule:** SEC-06: "A receiver MUST limit, for each source IP address, how many REG1 and REG2 it handles in a given time." It can drop the others without an answer. Rules that ask for an answer to a REG1 or REG2 apply only within this limit.
 - **Reason:** The receiver starts fresh for each trial, and every other receiver case sends at most four REG1 or REG2 per second from one address. The two limit observations sent 17 of them in about 1.4 seconds from 127.0.0.1. A receiver's limit per source address could then stand in for its limit on groups or links.
 - **Frozen:** The added links of `rx-unused-group-limit` and `rx-group-link-limit` used ports on 127.0.0.1.
 - **Revised:** Each added link has its own address, 127.0.0.20 to 127.0.0.36. Both cases stay observations without a verdict.
 
 ### v5.4-02 · REG-19 · REG1 only after REG_NGP on that link
 
-- **Rule:** "A sender MUST NOT send REG1 on a link unless REG_NGP has come back on that link in answer to a REG2 of the sender."
+- **Rule:** "A sender MUST NOT send REG1 on a link unless REG_NGP has come back on that link, to the same socket, in answer to a REG2 that the sender sent from that socket."
 - **Frozen:** No rule; a sender did not have to start with a probe.
 - **Revised:** The new case `tx-reg1-after-ngp` leaves the startup probes unanswered for 3 seconds, then answers the latest probe on link a with REG_NGP. Link b gets no answer, and no REG1 is answered. A REG1 on any socket (address and port) without an earlier REG_NGP of the harness there fails: a sender that opens with REG1, one that falls back to REG1 while its probes go unanswered, and one that sends REG1 on link b. One REG_NGP on a socket counts for every later REG1 there. A pass needs a probe on link b and two seconds watched after the first REG1. A sender that sends no REG1 reads `not exercised`.
 
 ### v5.4-03 · SEC-06 · A burst from one address, recorded without a verdict
 
-- **Rule:** "A receiver MUST limit, for each source IP address, how many REG1 and REG2 it handles in a given time, and drop the others without an answer." The numbers are up to the receiver.
+- **Rule:** "A receiver MUST limit, for each source IP address, how many REG1 and REG2 it handles in a given time." It can drop the others without an answer. The numbers are up to the receiver.
 - **Frozen:** No rule.
 - **Revised:** The new observation `rx-reg-burst` sends REG2 for unknown groups from 64 ports of 127.0.0.40, 250 per second for 8 seconds, then one more after a 15-second pause. It records the answers per second, the second in which answers first fell short of the sends, whether the REG2 after the pause was answered, and any second in which the harness sent less than 90 % of the rate. The rate is the burst the suite sends, not a limit it requires. The case gives no verdict, since the rule names no number; the recorded counts let each row be decided later from the same data.
 - **Results:** Each receiver gets an inconclusive SEC-06 row in `results.json`, whose format is unchanged. Its entry in `labels.json` carries the label `measured` and the counts of each trial: REG2 sent and answered, the second in which drops started (or none), whether the REG2 after the pause was answered, and any slow second. Other observations still get no row.

@@ -173,7 +173,7 @@
   "for": "sender",
   "section": "Classification",
   "outside_test": true,
-  "text": "A sender MUST treat a REG3, REG_ERR or REG_NGP, or a KEEPALIVE of 2 or 10 bytes, that is padded with zero bytes to 32 bytes like the one without padding, in everything that concerns registration and whether a link is alive."
+  "text": "A sender MUST treat a REG3, REG_ERR or REG_NGP, or a KEEPALIVE of 2 or 10 bytes, that is padded with zero bytes to 32 bytes the same as the packet without padding, in everything that concerns registration and whether a link is alive."
  },
  {
   "id": "FMT-04",
@@ -261,7 +261,7 @@
   "for": "sender",
   "section": "Keepalive",
   "outside_test": true,
-  "text": "A sender SHOULD take a KEEPALIVE that the receiver sends on a registered link as a sign that the link works."
+  "text": "A sender SHOULD treat a KEEPALIVE that the receiver sends on a registered link as a sign that the link works."
  },
  {
   "id": "OPS-02",
@@ -421,7 +421,7 @@
   "for": "sender",
   "section": "Probing",
   "outside_test": true,
-  "text": "A sender MUST NOT send REG1 on a link unless REG_NGP has come back on that link in answer to a REG2 of the sender."
+  "text": "A sender MUST NOT send REG1 on a link unless REG_NGP has come back on that link, to the same socket, in answer to a REG2 that the sender sent from that socket."
  },
  {
   "id": "SEC-01",
@@ -468,8 +468,8 @@
   "level": "MUST",
   "for": "receiver",
   "section": "Amplification",
-  "outside_test": true,
-  "text": "A receiver MUST limit, for each source IP address, how many REG1 and REG2 it handles in a given time, and drop the others without an answer."
+  "outside_test": false,
+  "text": "A receiver MUST limit, for each source IP address, how many REG1 and REG2 it handles in a given time."
  },
  {
   "id": "SEC-07",
