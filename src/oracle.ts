@@ -57,21 +57,30 @@ export type Trace = readonly (SendEvent | (Omit<ReadEvent, 'packets'> & { packet
 
 export class Failure extends Error {
   readonly rule?: string;
+  readonly label?: string;
 
-  constructor(detail: string, rule?: string) {
+  constructor(detail: string, rule?: string, label?: string) {
     super(detail);
     this.rule = rule;
+    this.label = label;
   }
 }
 export class Inconclusive extends Error {
   readonly reason: InconclusiveReason;
+  readonly label?: string;
 
-  constructor(detail: string, reason: InconclusiveReason = 'missing_witness') {
+  constructor(detail: string, reason: InconclusiveReason = 'missing_witness', label?: string) {
     super(detail);
     this.reason = reason;
+    this.label = label;
   }
 }
 export class NotTestable extends Error {}
+
+// Absolute paths never leave the runner in a detail or label.
+export function scrubPaths(text: string): string {
+  return text.replace(/(^|[^\w.~-])(?:~|\.{1,2})?\/(?:[\w.@%+~-]+\/?)+/g, '$1<path>');
+}
 
 export function require(
   condition: unknown,
@@ -81,8 +90,8 @@ export function require(
 ): asserts condition {
   if (!condition) {
     const detail = `Expected ${expected}. Saw ${JSON.stringify(seen)}`;
-    if (setup) throw new Inconclusive(detail, reason);
-    throw new Failure(detail, rule);
+    if (setup) throw new Inconclusive(detail, reason, expected);
+    throw new Failure(detail, rule, expected);
   }
 }
 
@@ -133,9 +142,21 @@ export class Script {
   }
 }
 
+export interface ProgramExit {
+  // Seconds on the trial clock, the same clock as the trace.
+  at_seconds: number;
+  // The read window that was open or last opened when the program exited.
+  step: string | null;
+}
+
 export interface Outcome {
   status: Status;
   detail: string;
+  // The expectation that decided the trial, as written in the case.
+  label?: string;
+  // The last read window of the trial.
+  step?: string;
+  exit?: ProgramExit;
   reason?: InconclusiveReason;
   maxEventLoopDelayNs?: number;
   trace?: Trace;
@@ -146,6 +167,13 @@ export interface Outcome {
 interface Assessment {
   control?: Outcome;
   running?: () => boolean;
+  exitedAt?: () => number | undefined;
+}
+
+export function stepAt(trace: Script['trace'], seconds?: number): string | null {
+  const reads = trace.filter((event) => event.action === 'read');
+  const open = seconds === undefined ? reads : reads.filter((event) => event.at_seconds <= seconds);
+  return open.at(-1)?.step ?? null;
 }
 
 export function missingControl(control?: Outcome): Outcome {
@@ -162,17 +190,21 @@ export async function assess(
   test: Case,
   transport: Transport,
   vectors: Vectors,
-  { control, running }: Assessment = {},
+  { control, running, exitedAt }: Assessment = {},
 ): Promise<Outcome> {
   if (test.control && control?.status !== 'passed') return missingControl(control);
   const script = new Script(transport, control);
   let status: Status = 'passed';
   let detail = '';
+  let label: string | undefined;
   let reason: InconclusiveReason | undefined;
   let failedRule: string | undefined;
+  let exit: ProgramExit | undefined;
   try {
     await test.play(script, vectors);
   } catch (error) {
+    if (error instanceof Failure || error instanceof Inconclusive) label = error.label ?? error.message;
+    else if (error instanceof NotTestable) label = error.message;
     if (error instanceof Failure) {
       status = 'failed';
       failedRule = error.rule;
@@ -187,8 +219,10 @@ export async function assess(
   }
   if ((status === 'passed' || status === 'not testable' || reason === 'missing_witness') && running && !running()) {
     status = 'inconclusive';
-    detail = 'Program exited during the observation window';
+    detail = ['Program exited during the observation window', detail].filter(Boolean).join('. ');
     reason = 'program_exited';
+    const at = exitedAt?.();
+    if (at !== undefined) exit = { at_seconds: Number(at.toFixed(3)), step: stepAt(script.trace, at) };
   }
   if (test.observe) {
     if (detail) script.note(detail);
@@ -196,9 +230,13 @@ export async function assess(
     detail = script.observations.join('\n');
     reason = undefined;
   }
+  const step = stepAt(script.trace);
   return {
     status,
     detail,
+    ...(label !== undefined && status !== 'passed' && status !== 'observation' ? { label } : {}),
+    ...(step !== null ? { step } : {}),
+    ...(exit ? { exit } : {}),
     ...(reason ? { reason } : {}),
     trace: script.receipt(),
     ...(control ? { control } : {}),

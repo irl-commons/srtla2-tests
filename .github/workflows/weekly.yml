@@ -124,6 +124,7 @@ jobs:
           SHARD_PROGRAMS: ${{ toJSON(matrix.programs) }}
           SHARD_ID: ${{ matrix.shard }}
           CACHE_LOAD_OUTCOME: ${{ steps.gst-load.outcome }}
+          CONFORMANCE_RECEIPTS: ${{ runner.temp }}/conformance-receipts
         run: |
           set -euo pipefail
           node -e 'console.log(JSON.parse(process.env.SHARD_PROGRAMS).join("\n"))' > "$RUNNER_TEMP/program-ids"
@@ -139,6 +140,14 @@ jobs:
           printf '::stop-commands::%s\n' "$stop_token"
           node programs/build.ts "${ids[@]}" --out "$build" "${image_flags[@]}" 2>&1
           node scripts/ci-run.ts "$build/index.json" "$RUNNER_TEMP/conformance-shard" "${ids[@]}" 2>&1
+      - name: Keep the packet receipts for two weeks
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: conformance-receipts-${{ matrix.shard }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/conformance-receipts/
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Export the verified shard
         id: result
         run: |

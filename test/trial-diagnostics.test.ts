@@ -56,6 +56,7 @@ test('trial diagnostics project only safe fields and retain fresh control timing
   assert.deepEqual(safe, source);
   assert.deepEqual(safe.cases[name][0].control, {
     status: 'passed', reason: null, max_event_loop_delay_ns: null,
+    label: null, detail: null, step: null, exit_seconds: null, exit_step: null,
   });
   assert.doesNotMatch(JSON.stringify(safe), /raw |private/);
 });
@@ -174,4 +175,74 @@ test('trial diagnostics reject a counted trial whose fresh control did not pass'
     () => verifyProfileTrials(profile, { ...source, cases: { ...source.cases, [name]: mispaired } }),
     /Invalid trial diagnostic/,
   );
+});
+
+test('a trial that did not pass keeps its deciding expectation and last read window', async () => {
+  const test = cases.find(({ name }) => name === 'tx-reg1-length')!;
+  const outcome = await assess(test, new FixtureReplay({ start: [], 'after-probe': [] }), vectors);
+  assert.equal(outcome.status, 'inconclusive');
+  assert.equal(outcome.label, 'a REG1 or REG2 probe during startup');
+  assert.equal(outcome.step, 'start');
+  const passed = await assess(test, new FixtureReplay({ start: [['a', vectors['reg1'].toString('hex')]] }), vectors);
+  assert.equal(passed.status, 'passed');
+  assert.equal(passed.label, undefined);
+});
+
+test('an exited program records the exit time and the read window open at that time', async () => {
+  const test = cases.find(({ name }) => name === 'tx-reg1-length')!;
+  const outcome = await assess(test, new FixtureReplay({ start: [] }), vectors, {
+    running: () => false, exitedAt: () => 0.75,
+  });
+  assert.equal(outcome.reason, 'program_exited');
+  assert.deepEqual(outcome.exit, { at_seconds: 0.75, step: 'start' });
+  assert.equal(outcome.label, 'a REG1 or REG2 probe during startup');
+  assert.match(outcome.detail, /^Program exited during the observation window\. Expected /);
+});
+
+test('trial diagnostics keep a scrubbed, bounded explanation only for trials that did not pass', () => {
+  const name = cases.find(({ control }) => !control)!.name;
+  const rules = cases.find((item) => item.name === name)!.rules;
+  const failing: Outcome = {
+    status: 'inconclusive', reason: 'program_exited', label: 'a move to /tmp/srtla-trial-x/links',
+    detail: 'Expected a move. Saw "/opt/example/trial" ' + 'ab'.repeat(400), step: 'wait-unanswered-reg1',
+    exit: { at_seconds: 9.25, step: 'wait-unanswered-reg1' },
+  };
+  const rounds: CaseRuns[] = cases.map((item) => ({
+    case: item.name, rules: item.rules,
+    rounds: Array.from({ length: runs }, () => item.name === name
+      ? failing
+      : { status: 'passed', detail: 'ignored', label: 'ignored', step: 'x', ...(item.control ? { control: passing } : {}) }),
+  }));
+  assert.ok(rules.length);
+  const safe = verifyProfileTrials(profile, diagnosticsFor(profile, rounds));
+  const trial = safe.cases[name][0];
+  assert.equal(trial.label, 'a move to <path>');
+  assert.match(trial.detail!, /^Expected a move\. Saw "<path>" abab/);
+  assert.ok(trial.detail!.length <= 400 && trial.detail!.endsWith('…'));
+  assert.equal(trial.exit_seconds, 9.25);
+  assert.equal(trial.exit_step, 'wait-unanswered-reg1');
+  const other = Object.entries(safe.cases).find(([key]) => key !== name)![1][0];
+  assert.equal(other.label, null);
+  assert.equal(other.detail, null);
+  assert.doesNotMatch(JSON.stringify(safe), /\/tmp|\/opt|ignored/);
+});
+
+test('trial diagnostics reject unscrubbed paths, explanations of passed trials and stray exit fields', () => {
+  const source = fixture();
+  const name = cases.find(({ control }) => !control)!.name;
+  const failed = { status: 'failed', reason: null, max_event_loop_delay_ns: 12_000_000, counted: true };
+  for (const replacement of [
+    { ...failed, detail: 'Saw /srv/x/y' },
+    { ...failed, label: '' },
+    { ...failed, detail: 'x'.repeat(401) },
+    { ...failed, exit_seconds: 3 },
+    { status: 'inconclusive', reason: 'program_exited', max_event_loop_delay_ns: null, counted: true, exit_step: 'x' },
+  ]) {
+    const malformed = { ...source.cases, [name]: [replacement, ...source.cases[name].slice(1)] };
+    assert.throws(() => verifyProfileTrials(profile, { ...source, cases: malformed }), /Invalid trial/);
+  }
+  const exited = { status: 'inconclusive', reason: 'program_exited', max_event_loop_delay_ns: null, counted: true,
+    label: 'x', detail: 'y', step: 'z', exit_seconds: 3.5, exit_step: 'z' };
+  const valid = { ...source.cases, [name]: [exited, ...source.cases[name].slice(1)] };
+  assert.doesNotThrow(() => verifyProfileTrials(profile, { ...source, cases: valid }));
 });

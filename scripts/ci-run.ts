@@ -2,18 +2,20 @@ import { execFileSync } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { allowedCpus, loadRuntimeProfiles, startRuntime, verifyRuntimeReport, workerCpuSets } from './ci-runtime.ts';
+import {
+  allowedCpus, loadRuntimeProfiles, startRuntime, verifyRuntimeReport, workerCpuSets, writeRuntimeReceipts,
+} from './ci-runtime.ts';
 import { formatResults, testsIdentity } from '../src/results.ts';
 import { sha256 } from '../src/spec.ts';
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
 
-async function runShard(indexPath: string, output: string, expected: string[]): Promise<void> {
+async function runShard(indexPath: string, output: string, expected: string[], receipts?: string): Promise<void> {
   const testsCommit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim();
   if (process.env.GITHUB_SHA && process.env.GITHUB_SHA !== testsCommit)
     throw new Error('Test checkout commit mismatch');
   const identity = testsIdentity(`https://github.com/${process.env.GITHUB_REPOSITORY}`, testsCommit);
-  const profiles = await loadRuntimeProfiles(repo, indexPath, expected, identity);
+  const profiles = await loadRuntimeProfiles(repo, indexPath, expected, identity, Boolean(receipts));
   const completed: ReturnType<typeof verifyRuntimeReport>[] = [];
   profiles.sort((left, right) => Number(right.role === 'sender') - Number(left.role === 'sender'));
   let cursor = 0;
@@ -24,7 +26,13 @@ async function runShard(indexPath: string, output: string, expected: string[]): 
       const trial = startRuntime(profile, cpus);
       trial.child.stderr?.pipe(process.stderr, { end: false });
       const { stdout } = await trial;
-      completed.push(verifyRuntimeReport(profile, identity, stdout));
+      const { receipts: packed, ...report } = verifyRuntimeReport(profile, identity, stdout);
+      completed.push(report);
+      // Receipts are diagnostics; a problem with them never costs the verified result.
+      if (receipts) {
+        await writeRuntimeReceipts(profile, receipts, packed).catch(() =>
+          console.warn(`Could not keep the receipts for ${profile.id}.${profile.role}`));
+      }
     }
   }
   const workers = await Promise.allSettled(cpuSets.map(worker));
@@ -45,8 +53,9 @@ async function runShard(indexPath: string, output: string, expected: string[]): 
 }
 
 if (import.meta.main) {
+  const receipts = process.env.CONFORMANCE_RECEIPTS;
   const [index, output, ...ids] = process.argv.slice(2);
   if (!index || !output || !ids.length)
     throw new Error('Expected build index, output folder and shard program IDs');
-  await runShard(index, resolve(output), ids);
+  await runShard(index, resolve(output), ids, receipts ? resolve(receipts) : undefined);
 }

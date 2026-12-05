@@ -1,7 +1,8 @@
 import { execFile } from 'node:child_process';
-import { readFile, readlink, realpath } from 'node:fs/promises';
+import { mkdir, readFile, readlink, realpath, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import { gunzipSync } from 'node:zlib';
 import { checkCoverage } from '../src/coverage.ts';
 import type { ProfileCoverage } from '../src/coverage.ts';
 import { checkIdentity, idPattern } from '../src/profile.ts';
@@ -43,6 +44,8 @@ export interface Runtime {
   uid: number;
   gid: number;
   identity: TestsIdentity;
+  // Ask the runner to return its packet receipts with the report.
+  receipts?: boolean;
 }
 
 export interface ProgramRuntime {
@@ -119,6 +122,7 @@ export function runtimeArgs(runtime: Runtime, program: ProgramRuntime): string[]
     '--tests-commit',
     identity.commit,
     '--stdout',
+    ...(runtime.receipts ? ['--stdout-receipts'] : []),
   ];
 }
 
@@ -130,7 +134,7 @@ export interface RuntimeProfile {
 }
 
 export async function loadRuntimeProfiles(
-  repo: string, indexPath: string, expected: string[], identity: TestsIdentity,
+  repo: string, indexPath: string, expected: string[], identity: TestsIdentity, receipts = false,
 ): Promise<RuntimeProfile[]> {
   const root = join(repo, 'programs');
   const uid = process.getuid!();
@@ -172,7 +176,7 @@ export async function loadRuntimeProfiles(
     for (const role of program.roles) {
       const start = join(root, id, `start.${role}.json`);
       const args = runtimeArgs(
-        { repo, launcher, parentNamespace, uid, gid, identity },
+        { repo, launcher, parentNamespace, uid, gid, identity, receipts },
         { id, role, commit: row.commit, start, artifact, image: row.image_id },
       );
       profiles.push({ id, role, commit: row.commit, args });
@@ -205,11 +209,29 @@ export function dockerArgs({ args }: RuntimeProfile, cpus: string): string[] {
 }
 
 export function startRuntime(profile: RuntimeProfile, cpus: string) {
-  return exec('docker', dockerArgs(profile, cpus), { maxBuffer: 1024 * 1024 });
+  return exec('docker', dockerArgs(profile, cpus), { maxBuffer: maxReportBytes });
+}
+
+const maxReportBytes = 64 * 1024 * 1024;
+const maxReceiptBytes = 256 * 1024 * 1024;
+const receiptName = /^[a-z0-9]+(?:-[a-z0-9]+)*\.[1-9]\d?\.json$/;
+
+// Writes the receipts a runner returned into <folder>/<program>.<role>/, one file per trial attempt.
+export async function writeRuntimeReceipts({ id, role }: Pick<RuntimeProfile, 'id' | 'role'>, folder: string, packed: unknown) {
+  if (typeof packed !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(packed)) throw new Error(`Invalid receipts for ${id}.${role}`);
+  const files: unknown = JSON.parse(gunzipSync(Buffer.from(packed, 'base64'), { maxOutputLength: maxReceiptBytes }).toString('utf8'));
+  if (!files || typeof files !== 'object' || Array.isArray(files)) throw new Error(`Invalid receipts for ${id}.${role}`);
+  const target = join(folder, `${id}.${role}`);
+  await mkdir(target, { recursive: true, mode: 0o700 });
+  for (const [name, text] of Object.entries(files)) {
+    if (!receiptName.test(name) || typeof text !== 'string') throw new Error(`Invalid receipts for ${id}.${role}`);
+    JSON.parse(text);
+    await writeFile(join(target, name), text, { mode: 0o600, flag: 'wx' });
+  }
 }
 
 export function verifyRuntimeReport({ id, role, commit }: RuntimeProfile, identity: TestsIdentity, stdout: string) {
-  const report: { result: Results; coverage: ProfileCoverage; trials: unknown } = JSON.parse(stdout);
+  const report: { result: Results; coverage: ProfileCoverage; trials: unknown; receipts?: unknown } = JSON.parse(stdout);
   const { tests, results } = report.result;
   if (
     tests.repository !== identity.repository ||

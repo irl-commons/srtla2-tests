@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { appendFile, cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -25,7 +26,10 @@ const pins = {
 const cases = suite.filter((item) => item.role === 'receiver');
 const coverage = Object.fromEntries(cases.map(({ name }) => [name, 3]));
 const rules = [...new Set(cases.filter((item) => !item.observe).flatMap((item) => item.rules))];
-const trial = { status: 'passed', reason: null, max_event_loop_delay_ns: 12_000_000 };
+const trial = {
+  status: 'passed', reason: null, max_event_loop_delay_ns: 12_000_000,
+  label: null, detail: null, step: null, exit_seconds: null, exit_step: null,
+};
 const directTrials = Object.fromEntries(cases.map(({ name, control }) => [
   name, Array.from({ length: 3 }, () => ({ ...trial, counted: true, ...(control ? { control: trial } : {}) })),
 ]));
@@ -77,6 +81,26 @@ test('a loaded shard fits in one Linux merge-job environment variable', () => {
   })));
   const packed = packWeeklyShard(JSON.stringify({ result: { tests: first, results: fields }, trials: profiles }));
   assert.ok(Buffer.byteLength(`SHARD_1=${packed}\0`) <= 128 * 1024, 'packed output exceeds MAX_ARG_STRLEN');
+});
+
+test('a shard sheds trial explanations before it exceeds the merge-job environment limit', () => {
+  const explained = () => ({
+    status: 'inconclusive', reason: 'missing_witness', max_event_loop_delay_ns: 12_000_000,
+    label: 'a label ' + randomBytes(40).toString('hex'), detail: randomBytes(200).toString('hex'),
+    step: 'start', exit_seconds: null, exit_step: null,
+  });
+  const profiles = Array.from({ length: 4 }, (_, i) => ({
+    program: `example_${i}`, role: 'receiver',
+    cases: Object.fromEntries(cases.map(({ name }) => [name, Array.from({ length: 3 }, explained)])),
+  }));
+  const packed = packWeeklyShard(JSON.stringify({ result: { tests: first, results: [] }, trials: profiles }));
+  assert.ok(Buffer.byteLength(`SHARD_1=${packed}\0`) <= 128 * 1024);
+  const [, encoded] = packed.split(':');
+  const text = gunzipSync(Buffer.from(encoded, 'base64')).toString('utf8');
+  assert.equal(sha256(text), packed.split(':')[0]);
+  const trial = JSON.parse(text).trials[0].cases[cases[0].name][0];
+  assert.equal(trial.detail, null);
+  assert.equal(trial.step, 'start');
 });
 
 test('the merge drops a shard that exceeds the uncompressed size limit', async () => {

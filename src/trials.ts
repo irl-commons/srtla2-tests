@@ -1,7 +1,7 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ProfileKey } from './coverage.ts';
-import { countAttempts, eventLoopLimitNs, extraAttemptsPerCase, hostVetoed, retriesPerProfile, runs } from './live.ts';
+import { clip, countAttempts, detailLimit, eventLoopLimitNs, extraAttemptsPerCase, hostVetoed, retriesPerProfile, runs } from './live.ts';
 import type { CaseRuns } from './live.ts';
 import { inconclusiveReasons } from './oracle.ts';
 import type { InconclusiveReason, Outcome, Status } from './oracle.ts';
@@ -13,6 +13,13 @@ interface TrialDiagnostic {
   status: Status;
   reason: InconclusiveReason | null;
   max_event_loop_delay_ns: number | null;
+  // For a trial that did not pass: the expectation that decided it and the scrubbed outcome text.
+  label?: string | null;
+  detail?: string | null;
+  // The last read window, and for an exited program the exit time and the window open then.
+  step?: string | null;
+  exit_seconds?: number | null;
+  exit_step?: string | null;
 }
 
 interface TrialWithControl extends TrialDiagnostic {
@@ -25,10 +32,16 @@ export interface ProfileTrials extends ProfileKey {
 }
 
 function summarize(outcome: Outcome): TrialDiagnostic {
+  const explained = outcome.status !== 'passed' && outcome.status !== 'observation';
   return {
     status: outcome.status,
     reason: outcome.reason ?? null,
     max_event_loop_delay_ns: outcome.maxEventLoopDelayNs ?? null,
+    label: explained && outcome.label ? clip(outcome.label, 200) : null,
+    detail: explained && outcome.detail ? clip(outcome.detail) : null,
+    step: outcome.step ? clip(outcome.step, 80) : null,
+    exit_seconds: outcome.exit?.at_seconds ?? null,
+    exit_step: outcome.exit?.step ? clip(outcome.exit.step, 80) : null,
   };
 }
 
@@ -87,10 +100,21 @@ export function diagnosticsFor(profile: ProfileKey, cases: readonly CaseRuns[]):
 const statuses = new Set<Status>(['passed', 'failed', 'inconclusive', 'not testable', 'not applicable', 'observation']);
 const reasons = new Set(inconclusiveReasons);
 
+const text = (value: unknown, limit: number) =>
+  value === null || (typeof value === 'string' && value.length > 0 && value.length <= limit && clip(value, limit) === value);
+
 function trialDiagnostic(input: unknown): TrialDiagnostic {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Invalid trial diagnostic');
-  const { status, reason, max_event_loop_delay_ns: delay } = input as TrialDiagnostic;
+  const {
+    status, reason, max_event_loop_delay_ns: delay, label = null, detail = null, step = null,
+    exit_seconds: exitSeconds = null, exit_step: exitStep = null,
+  } = input as TrialDiagnostic;
+  const explained = status !== 'passed' && status !== 'observation';
   if (
+    (explained && (!text(label, 200) || !text(detail, detailLimit))) || !text(step, 80) || !text(exitStep, 80) ||
+    (exitSeconds !== null && (typeof exitSeconds !== 'number' || !Number.isFinite(exitSeconds) || exitSeconds < 0)) ||
+    ((exitSeconds !== null || exitStep !== null) && reason !== 'program_exited') ||
+    (exitStep !== null && exitSeconds === null) ||
     !statuses.has(status) ||
     (status === 'inconclusive' ? reason === null || !reasons.has(reason) : reason !== null) ||
     (delay !== null && (!Number.isSafeInteger(delay) || delay < 0)) ||
@@ -98,7 +122,12 @@ function trialDiagnostic(input: unknown): TrialDiagnostic {
     ((status === 'passed' || status === 'failed' || status === 'not testable') &&
       delay !== null && delay > eventLoopLimitNs)
   ) throw new Error('Invalid trial diagnostic');
-  return { status, reason, max_event_loop_delay_ns: delay };
+  // A passed trial or an observation carries no explanation; anything there is dropped.
+  return {
+    status, reason, max_event_loop_delay_ns: delay,
+    label: explained ? label : null, detail: explained ? detail : null, step,
+    exit_seconds: exitSeconds, exit_step: exitStep,
+  };
 }
 
 export function verifyProfileTrials(expected: ProfileKey, input: unknown): ProfileTrials {

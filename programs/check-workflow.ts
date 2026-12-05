@@ -4,6 +4,36 @@ import { resolve } from 'node:path';
 
 const upload = /\b(?:actions\/(?:upload-artifact|upload-release-asset|cache(?:\/save)?)|softprops\/action-gh-release|docker\/build-push-action)@|\b(?:docker|podman)\s+(?:image\s+)?push\b|\bgh\s+release\s+upload\b|(?:^|\s)--(?:push|cache-to|upload-file)(?:[\s=]|$)|\bpush\s*[:=]\s*true\b/i;
 
+// The one upload a build job may contain: packet receipts that the host runner writes from the
+// test runner's report. Programs and build outputs never get write access to that folder.
+export const receiptsStep = [
+  '- name: Keep the packet receipts for two weeks',
+  '  if: ${{ !cancelled() }}',
+  '  uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6',
+  '  with:',
+  '    name: conformance-receipts-${{ matrix.shard }}-${{ github.run_attempt }}',
+  '    path: ${{ runner.temp }}/conformance-receipts/',
+  '    if-no-files-found: ignore',
+  '    retention-days: 14',
+];
+
+// Removes one exact copy of the receipts step, provided nothing else belongs to that step.
+export function withoutReceiptsStep(scope: string): string {
+  const lines = scope.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const indent = lines[i].search(/\S/);
+    if (indent < 0 || lines[i].slice(indent) !== receiptsStep[0]) continue;
+    const pad = ' '.repeat(indent);
+    const end = i + receiptsStep.length;
+    const next = lines[end];
+    if (
+      receiptsStep.every((line, offset) => lines[i + offset] === pad + line) &&
+      (next === undefined || /^\s*$/.test(next) || next.search(/\S/) <= indent)
+    ) return [...lines.slice(0, i), ...lines.slice(end)].join('\n');
+  }
+  return scope;
+}
+
 function buildJob(source: string, job: string): string {
   if (source.trimStart().startsWith('{')) {
     const entry = JSON.parse(source).jobs?.[job];
@@ -29,7 +59,7 @@ function buildJob(source: string, job: string): string {
 
 export function checkWorkflow(path: string, job?: string): void {
   const source = readFileSync(path, 'utf8');
-  const scope = job ? buildJob(source, job) : source;
+  const scope = withoutReceiptsStep(job ? buildJob(source, job) : source);
   const operation = upload.exec(scope.replaceAll('\\/', '/'))?.[0].trim();
   if (operation) throw new Error(`Build workflow includes an upload operation (${operation})`);
   console.log(`Build workflow upload check passed${job ? ` for ${job}` : ''}.`);

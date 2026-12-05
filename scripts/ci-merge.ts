@@ -58,14 +58,38 @@ interface WeeklyInputs {
 const maxShardBytes = 4 * 1024 * 1024;
 const maxEnvironmentStringBytes = 128 * 1024;
 
+function packText(text: string): string | undefined {
+  if (Buffer.byteLength(text) > maxShardBytes) return;
+  const packed = `${sha256(text)}:${gzipSync(text).toString('base64')}`;
+  return Buffer.byteLength(`SHARD_1=${packed}\0`) <= maxEnvironmentStringBytes ? packed : undefined;
+}
+
+// Trial explanations are diagnostics. When a shard would not fit, they are dropped (details
+// first, then labels) before the verified rows are put at risk; the receipts keep them.
+function withoutExplanations(text: string, fields: readonly string[]): string {
+  const pack = JSON.parse(text);
+  for (const profile of Array.isArray(pack.trials) ? pack.trials : []) {
+    for (const trials of Object.values(profile?.cases ?? {})) {
+      for (const trial of Array.isArray(trials) ? trials : []) {
+        for (const entry of [trial, trial?.control]) {
+          if (entry && typeof entry === 'object') for (const field of fields) if (field in entry) entry[field] = null;
+        }
+      }
+    }
+  }
+  return JSON.stringify(pack);
+}
+
 export function packWeeklyShard(text: string): string {
   if (Buffer.byteLength(text) > maxShardBytes) throw new Error('Shard is too large to merge');
-  const encoded = gzipSync(text).toString('base64');
-  const packed = `${sha256(text)}:${encoded}`;
-  if (Buffer.byteLength(`SHARD_1=${packed}\0`) > maxEnvironmentStringBytes) {
-    throw new Error('Compressed shard exceeds the Linux environment string limit');
+  for (const fields of [[], ['detail'], ['detail', 'label']]) {
+    const packed = packText(fields.length ? withoutExplanations(text, fields) : text);
+    if (packed) {
+      if (fields.length) console.warn(`::warning::Shard trial ${fields.join(' and ')} fields dropped to fit the merge`);
+      return packed;
+    }
   }
-  return packed;
+  throw new Error('Compressed shard exceeds the Linux environment string limit');
 }
 
 interface WorkflowJob {

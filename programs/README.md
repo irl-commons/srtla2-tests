@@ -48,7 +48,7 @@ The build writes `<out>/index.json`. Its keys are program IDs. Each entry gives 
 
 ## Workflow check
 
-On GitHub Actions, the builder checks the current build job before building. It rejects standard artifact upload, cache-save and image-push steps in that job. Run the check locally with `node programs/check-workflow.ts .github/workflows/weekly.yml conformance`. Build outputs stay on the runner.
+On GitHub Actions, the builder checks the current build job before building. It rejects standard artifact upload, cache-save and image-push steps in that job. The one exception is the exact step that uploads the packet receipts, which the host writes from the test runner's report. Run the check locally with `node programs/check-workflow.ts .github/workflows/weekly.yml conformance`. Build outputs stay on the runner.
 
 ## Start a profile
 

@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
 import { runCases } from './live.ts';
 import { verifyNetworkIsolation } from './netns.ts';
 import { fileDigest, loadBuiltProfile, loadProfile } from './profile.ts';
@@ -27,6 +28,7 @@ const { values: options, positionals } = parseArgs({
     output: { type: 'string' },
     stdout: { type: 'boolean' },
     receipts: { type: 'string' },
+    'stdout-receipts': { type: 'boolean' },
     case: { type: 'string', multiple: true },
   },
 });
@@ -81,7 +83,10 @@ async function main(): Promise<void> {
       ? testsIdentity(required(options.repository, 'repository'), commit)
       : undefined;
     const date = new Date().toISOString().slice(0, 10);
-    const cases = await runCases(profile, options.receipts, options.case);
+    if (options['stdout-receipts'] && (!stdout || options.receipts))
+      throw new Error('Receipts on stdout need --stdout and no receipt folder');
+    const kept = options['stdout-receipts'] ? new Map<string, string>() : undefined;
+    const cases = await runCases(profile, kept ?? options.receipts, options.case);
     if (identity) {
       const rows = rowsFor(profile, cases, date);
       if (stdout) {
@@ -91,7 +96,11 @@ async function main(): Promise<void> {
           cases: Object.fromEntries(cases.map((item) => [item.case, item.rounds.length])),
         };
         const trials = diagnosticsFor({ program: profile.name, role: profile.role }, cases);
-        console.log(JSON.stringify({ result: JSON.parse(formatResults(identity, rows)), coverage, trials }));
+        // Receipts travel compressed; the host writes them, so the program never gets a writable mount.
+        const receipts = kept && gzipSync(JSON.stringify(Object.fromEntries(kept))).toString('base64');
+        console.log(JSON.stringify({
+          result: JSON.parse(formatResults(identity, rows)), coverage, trials, ...(receipts ? { receipts } : {}),
+        }));
       } else if (file) await writeResults(file, identity, rows);
     }
     return;

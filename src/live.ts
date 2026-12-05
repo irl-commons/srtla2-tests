@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { join } from 'node:path';
 import { Loopback } from './loopback.ts';
-import { assess, Inconclusive, missingControl } from './oracle.ts';
+import { assess, Inconclusive, missingControl, scrubPaths } from './oracle.ts';
 import type { Case, Outcome } from './oracle.ts';
 import { startProgram, waitForProgram } from './program.ts';
 import { checkBinary } from './profile.ts';
@@ -98,16 +98,23 @@ async function trial(test: Case, profile: Profile, control?: Outcome): Promise<O
     try {
       const program = await startProgram(profile, wire, scratch, links);
       const running = () => program.child.exitCode === null && program.child.signalCode === null;
+      let exitedAt: number | undefined;
+      program.child.once('exit', () => (exitedAt ??= wire.elapsed()));
       try {
         if (!(await waitForProgram(program, profile, wire))) {
           return running()
             ? { status: 'inconclusive', detail: 'Startup did not reach ready state', reason: 'not_ready' }
-            : { status: 'inconclusive', detail: 'Program exited before ready', reason: 'program_exited' };
+            : {
+                status: 'inconclusive',
+                detail: 'Program exited before ready',
+                reason: 'program_exited',
+                ...(exitedAt !== undefined ? { exit: { at_seconds: Number(exitedAt.toFixed(3)), step: 'startup' } } : {}),
+              };
         }
         const delay = monitorEventLoopDelay({ resolution: 10 });
         delay.enable();
         try {
-          const outcome = await assess(test, wire, vectors, { control, running });
+          const outcome = await assess(test, wire, vectors, { control, running, exitedAt: () => exitedAt });
           return withTimingGuard(outcome, delay.count ? delay.max : undefined);
         } finally {
           delay.disable();
@@ -126,13 +133,43 @@ async function trial(test: Case, profile: Profile, control?: Outcome): Promise<O
   }
 }
 
-function summary({ status, reason, failedRule, maxEventLoopDelayNs }: Outcome): Outcome {
-  return { status, detail: '', reason, failedRule, maxEventLoopDelayNs };
+export const detailLimit = 400;
+
+// Keeps what explains a trial that did not pass, without paths, traces or program output.
+export function clip(text: string, limit = detailLimit): string {
+  const clean = scrubPaths(text);
+  return clean.length > limit ? clean.slice(0, limit - 1) + '…' : clean;
 }
+
+function summary({ status, detail, label, step, exit, reason, failedRule, maxEventLoopDelayNs }: Outcome): Outcome {
+  const explained = status !== 'passed' && status !== 'observation';
+  return {
+    status,
+    detail: explained ? clip(detail) : '',
+    ...(explained && label !== undefined ? { label: clip(label, 200) } : {}),
+    ...(step !== undefined ? { step: clip(step, 80) } : {}),
+    ...(exit ? { exit: { at_seconds: exit.at_seconds, step: exit.step === null ? null : clip(exit.step, 80) } } : {}),
+    reason,
+    failedRule,
+    maxEventLoopDelayNs,
+  };
+}
+
+function receipt(outcome: Outcome): Outcome {
+  return {
+    ...outcome,
+    detail: scrubPaths(outcome.detail),
+    ...(outcome.label !== undefined ? { label: scrubPaths(outcome.label) } : {}),
+    ...(outcome.control ? { control: receipt(outcome.control) } : {}),
+  };
+}
+
+// Receipts go to a new private folder, or into a map keyed by receipt filename.
+export type ReceiptSink = string | Map<string, string>;
 
 export async function runCases(
   profile: Profile,
-  receipts?: string,
+  receipts?: ReceiptSink,
   only?: readonly string[],
 ): Promise<CaseRuns[]> {
   const wanted = new Set(only);
@@ -142,7 +179,7 @@ export async function runCases(
   const tests = matchesRole(profile).filter((test) => wanted.size === 0 || wanted.has(test.name));
   if (!tests.length || (wanted.size && wanted.size !== tests.length))
     throw new Error('Unknown case for this role');
-  if (receipts) await mkdir(receipts, { mode: 0o700 });
+  if (typeof receipts === 'string') await mkdir(receipts, { mode: 0o700 });
   const result = [];
   const byName = new Map<string, CaseRuns>();
   const budget = { retries: retriesPerProfile };
@@ -152,10 +189,10 @@ export async function runCases(
         ? await trial({ ...test, observe: false, control: undefined, play: test.control }, profile)
         : undefined;
       const outcome = await trial(test, profile, control);
-      if (receipts) {
-        const path = join(receipts, `${test.name}.${attempt}.json`);
-        await writeFile(path, JSON.stringify(outcome, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
-      }
+      const file = `${test.name}.${attempt}.json`;
+      const text = JSON.stringify(receipt(outcome), null, 2) + '\n';
+      if (typeof receipts === 'string') await writeFile(join(receipts, file), text, { mode: 0o600, flag: 'wx' });
+      else receipts?.set(file, text);
       const note = hostVetoed(outcome) ? ' (host timing, run again if the limits allow)' : '';
       console.error(`${profile.name}.${profile.role} ${test.name} attempt ${attempt} ${outcome.status}${note}`);
       return { ...summary(outcome), ...(control ? { control: summary(control) } : {}) };
