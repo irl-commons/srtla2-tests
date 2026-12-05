@@ -151,6 +151,8 @@ export class Loopback implements Transport {
           if (!socket && /^host-(?:\d|1[0-6])$/.test(link)) {
             socket = await this.addSocket(link, `127.0.0.${Number(link.slice(5)) + 20}`);
           }
+          // Many ports on one address, as behind a NAT, for the burst of the SEC-06 case.
+          if (!socket && /^burst-(?:\d|[1-5]\d|6[0-3])$/.test(link)) socket = await this.addSocket(link, '127.0.0.40');
           target = link === 'endpoint' ? (peer ?? knownPeer) : [HOST, this.listenPort];
         } else if (link === 'endpoint') {
           socket = this.sockets.get(link);

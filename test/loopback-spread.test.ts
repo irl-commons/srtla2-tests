@@ -38,3 +38,22 @@ test('each REG1 or REG2 of the limit observations leaves from its own link', asy
     assert.equal(new Set(links).size, links.length, name);
   }
 });
+
+test('the burst links share one source address on their own ports', async () => {
+  const wire = await Loopback.open('receiver', 1);
+  const receiver = createSocket('udp4');
+  try {
+    receiver.bind(wire.listenPort, HOST);
+    await once(receiver, 'listening');
+    const sources: string[] = [];
+    receiver.on('message', (_data, peer) => sources.push(`${peer.address}:${peer.port}`));
+    for (const n of [0, 1, 63]) wire.send(`burst-${n}`, Buffer.from('burst'), null);
+    await wire.read('burst', 0.1);
+    assert.equal(sources.length, 3);
+    assert.equal(new Set(sources).size, 3);
+    assert.ok(sources.every((source) => source.startsWith('127.0.0.40:')), sources.join());
+  } finally {
+    receiver.close();
+    await wire.close();
+  }
+});
