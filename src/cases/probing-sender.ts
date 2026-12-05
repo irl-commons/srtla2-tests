@@ -7,6 +7,8 @@ import { reg1BeforeNgp } from './probing.ts';
 
 const startupWindow = 0.1;
 const startupReads = 30;
+// The probes go unanswered this long first, so a sender that falls back to REG1 shows it.
+const unanswered = 3;
 const watch = 6;
 // How long the program must still run after its first REG1 for a pass, so that a move shortly after shows.
 const watchedAfterReg1 = 2;
@@ -21,9 +23,10 @@ function noEarlyReg1(s: Script) {
     'REG-19', 'REG1 only on a link where REG_NGP answered a probe');
 }
 
-// REG-19: REG_NGP answers the first probe on link a only. Link b gets no answer to anything, and no REG1 is
-// answered. A REG1 on any socket without an earlier REG_NGP there fails, which covers a sender that opens
-// with REG1 and one that moves or repeats its REG1 on link b.
+// REG-19: the probes first go unanswered for a while, then REG_NGP answers the latest probe on link a only.
+// Link b gets no answer to anything, and no REG1 is answered. A REG1 on any socket without an earlier REG_NGP
+// there fails. This covers a sender that opens with REG1, one that falls back to REG1 when its probes get no
+// answer, and one that moves or repeats its REG1 on link b.
 export async function txReg1AfterNgp(s: Script, vectors: Vectors) {
   const seen: Packet[] = [];
   let probeA: Packet | undefined;
@@ -34,6 +37,10 @@ export async function txReg1AfterNgp(s: Script, vectors: Vectors) {
     probeA = traffic.find((p) => p.link === 'a' && isProbe(p));
   }
   require(probeA, 'a startup probe on link a', packetShape(seen), { setup: true });
+  const quiet = await s.read('unanswered-probes', unanswered);
+  seen.push(...quiet);
+  noEarlyReg1(s);
+  probeA = quiet.filter((p) => p.link === 'a' && isProbe(p)).at(-1) ?? probeA;
   s.send('a', vectors['reg-ngp'], { peer: probeA.peer });
   const traffic = await s.read('after-ngp', watch);
   seen.push(...traffic);

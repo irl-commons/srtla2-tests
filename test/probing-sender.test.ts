@@ -10,7 +10,8 @@ const a = ['127.0.0.2', 5000] as const;
 const b = ['127.0.0.3', 6000] as const;
 const probe = (link: string, peer: readonly [string, number], at: number) => [link, vectors.reg2.toString('hex'), at, peer] as unknown as Answer;
 const reg1 = (link: string, peer: readonly [string, number], at: number) => [link, vectors.reg1.toString('hex'), at, peer] as unknown as Answer;
-const fixture = (startup: Answer[], after: Answer[]): Answers => ({ 'startup-0': startup, 'after-ngp': after });
+const fixture = (startup: Answer[], after: Answer[], quiet: Answer[] = []): Answers =>
+  ({ 'startup-0': startup, 'unanswered-probes': quiet, 'after-ngp': after });
 const play = (answers: Answers, running?: () => boolean, exitedAt?: () => number) =>
   assess(item, new FixtureReplay(answers), vectors, running ? { running, exitedAt } : {});
 
@@ -35,6 +36,20 @@ test('REG-19 fails a REG1 from a new port on the answered address', async () => 
   assert.equal(outcome.status, 'failed', outcome.detail);
 });
 
+test('REG-19 fails a sender that falls back to REG1 while its probes go unanswered', async () => {
+  const outcome = await play(fixture([probe('a', a, 0.01), probe('b', b, 0.01)], [], [probe('a', a, 1), reg1('a', a, 2)]));
+  assert.equal(outcome.status, 'failed', outcome.detail);
+  assert.equal(outcome.step, 'unanswered-probes');
+});
+
+test('REG-19 answers the latest probe on link a, from the socket that sent it', async () => {
+  const later = ['127.0.0.2', 5002] as const;
+  const outcome = await play(fixture([probe('a', a, 0.01), probe('b', b, 0.01)], [reg1('a', later, 0.05)], [probe('a', later, 1)]));
+  assert.equal(outcome.status, 'passed', outcome.detail);
+  const ngp = outcome.trace!.find((event) => event.action === 'send' && event.bytes === '9211');
+  assert.deepEqual(ngp?.action === 'send' && ngp.peer, later);
+});
+
 test('REG-19 reads a sender that never sends REG1 as not exercised', async () => {
   const outcome = await play(fixture([probe('a', a, 0.01), probe('b', b, 0.01)], [probe('a', a, 1.01)]));
   assert.equal(outcome.reason, 'not_exercised');
@@ -42,6 +57,6 @@ test('REG-19 reads a sender that never sends REG1 as not exercised', async () =>
 
 test('REG-19 needs two seconds watched after the REG1 before a program exit', async () => {
   const answers = () => fixture([probe('a', a, 0.01), probe('b', b, 0.01)], [reg1('a', a, 0.05)]);
-  assert.equal((await play(answers(), () => false, () => 1.5)).status, 'inconclusive');
-  assert.equal((await play(answers(), () => false, () => 2.5)).status, 'passed');
+  assert.equal((await play(answers(), () => false, () => 4.5)).status, 'inconclusive');
+  assert.equal((await play(answers(), () => false, () => 5.5)).status, 'passed');
 });
