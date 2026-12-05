@@ -56,12 +56,12 @@ test('KA-02 attributes a matching timestamp even amid idle traffic', async () =>
   assert.equal(result.status, 'passed');
 });
 
-test('KA-02 rejects a matching timestamp in an invalid extended reply', async () => {
+test('KA-02 takes a 38-byte reply with the probe time stamp as the answer, whatever its payload', async () => {
   const name = 'rx-ka-keepalive-timestamp';
   const answers: Record<string, Answer[]> = example(name);
   answers.probe = [['a', answers.probe[0][1].slice(0, 20) + '00'.repeat(28)], ['a', '9202']];
   const control: Answers = { ...examples[name].controlAnswers, 'keepalive-idle': [['a', '9000']] };
-  assert.equal((await replayWithControl(name, answers, control)).status, 'inconclusive');
+  assert.equal((await replayWithControl(name, answers, control)).status, 'passed');
 });
 
 test('KA-02 silence fails only while the same-link control is answered in time', async () => {

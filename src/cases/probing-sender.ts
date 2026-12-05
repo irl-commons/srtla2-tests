@@ -47,7 +47,13 @@ export async function txReg1AfterNgp(s: Script, vectors: Vectors) {
   noEarlyReg1(s);
   const first = traffic.find(isReg1);
   require(first, 'a REG1 after the REG_NGP', packetShape(traffic), { setup: true, reason: 'not_exercised' });
-  require(seen.some((p) => p.link === 'b'), 'traffic on link b, such as a startup probe', packetShape(seen), { setup: true });
+  // Watch two seconds after the first REG1, so that a move or repeat to link b shortly after it shows.
+  const rest = first.receivedAt + watchedAfterReg1 - s.transport.elapsed();
+  if (rest > 0) {
+    seen.push(...await s.read('after-reg1', rest));
+    noEarlyReg1(s);
+  }
+  require(seen.some((p) => p.link === 'b' && isProbe(p)), 'a probe on link b', packetShape(seen), { setup: true });
   s.settle(first.receivedAt + watchedAfterReg1);
 }
 

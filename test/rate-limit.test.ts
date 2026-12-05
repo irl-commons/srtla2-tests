@@ -70,3 +70,16 @@ test('the burst sends 2000 REG2 from 64 ports of one address', async () => {
   assert.equal(new Set(sends.map((event) => event.action === 'send' && event.link)).size, burst.ports);
   assert.ok(sends.every((event) => event.action === 'send' && event.bytes.length === 258 * 2));
 });
+
+test('SEC-06 counts only an answer on the port that sent the REG2 after the pause', async () => {
+  const answers = { ...fixture(2000, false), 'after-pause': [['burst-1', '9211', 0.01]] as Answer[] };
+  const outcome = await assess(burstCase, new FixtureReplay(answers), vectors);
+  assert.equal(outcome.measurement?.answered_after_pause, false);
+});
+
+test('SEC-06 keeps no counts from a trial in which the receiver exited', async () => {
+  const outcome = await assess(burstCase, new FixtureReplay(fixture(100, false)), vectors, { running: () => false, exitedAt: () => 3 });
+  assert.equal(outcome.status, 'inconclusive');
+  assert.equal(outcome.reason, 'program_exited');
+  assert.equal(outcome.measurement, undefined);
+});

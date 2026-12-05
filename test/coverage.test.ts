@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { checkCoverage } from '../src/coverage.ts';
-import { suite } from '../src/suite.ts';
+import { checkCoverage, checkRuleRows } from '../src/coverage.ts';
+import { rowsFor } from '../src/results.ts';
+import { givesRow, suite } from '../src/suite.ts';
 
 test('merge rejects missing profiles, missing cases and incomplete repetitions', () => {
   const profile = { program: 'BELABOX_srtla', role: 'receiver' } as const;
@@ -46,7 +47,7 @@ test('the final merger requires both applicable rule rows and three trials for e
     );
     const roleCases = suite.filter((item) => item.role === 'receiver');
     const cases = Object.fromEntries(roleCases.map((item) => [item.name, 3]));
-    const rules = [...new Set(roleCases.filter((item) => !item.observe).flatMap((item) => item.rules))];
+    const rules = [...new Set(roleCases.filter(givesRow).flatMap((item) => item.rules))];
     const pack = {
       result: {
         tests: testsIdentity('https://github.com/example/tests', 'a'.repeat(40)),
@@ -85,7 +86,7 @@ test('the final merger requires both applicable rule rows and three trials for e
     await writeFile(join(programs, program, 'start.receiver.json'), '{"srt_endpoint":"internal"}');
     await assert.rejects(mergeShards(programs, root, output), /Incomplete rule rows/);
     const internalRules = new Set(
-      roleCases.filter((item) => !item.observe && !item.external).flatMap((item) => item.rules),
+      roleCases.filter((item) => givesRow(item) && !item.external).flatMap((item) => item.rules),
     );
     pack.result.results = pack.result.results.filter((item) => internalRules.has(item.rule));
     await writeShard();
@@ -93,4 +94,20 @@ test('the final merger requires both applicable rule rows and three trials for e
   } finally {
     await rm(root, { force: true, recursive: true });
   }
+});
+
+test('the rows the writer gives a receiver pass the merge check, the measured SEC-06 row included', () => {
+  const profile = { name: 'BELABOX_srtla', role: 'receiver', commit: '37862da3d0c13b46956efd3f88877053293d97d6' } as const;
+  const measurement = { sent: 2000, answered: 2000, drops_from_second: null, answered_after_pause: true, slow_seconds: [] };
+  const cases = suite.filter((item) => item.role === 'receiver').map((item) => ({
+    case: item.name,
+    rules: item.rules,
+    observe: item.observe,
+    rounds: Array.from({ length: 3 }, () => (item.observe
+      ? { status: 'observation' as const, detail: '', ...(item.measured ? { measurement } : {}) }
+      : { status: 'passed' as const, detail: '' })),
+  }));
+  const rows = rowsFor(profile, cases, '2026-12-06');
+  assert.ok(rows.some((row) => row.rule === 'SEC-06' && row.verdict === 'inconclusive'));
+  assert.doesNotThrow(() => checkRuleRows({ program: profile.name, role: profile.role }, {}, rows));
 });

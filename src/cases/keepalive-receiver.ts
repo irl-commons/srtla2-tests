@@ -26,17 +26,26 @@ const KEEPALIVE_FORMS = [
   'keepalive-extended',
 ];
 
-// KA-03: the answer starts with all bytes of the KEEPALIVE. Bytes after them are a matter of SEC-07.
+// KA-03: the answer starts with all bytes of the KEEPALIVE. Bytes after them are a matter of SEC-07. A quiet
+// window comes first. If the receiver sends KEEPALIVE on its own, only a KEEPALIVE that starts with the type
+// and time stamp of the request is taken for its answer, and a form without a time stamp is not judged.
 async function rxKeepaliveEcho(forms: readonly string[], s: Script, vectors: Vectors) {
   await registered(s, vectors);
+  const quiet = !select(await s.read('keepalive-idle', ATTRIBUTION_WINDOW), KEEPALIVE, 'a').length;
+  let judged = 0;
   for (const form of forms) {
     const payload = vectors[form];
+    const stamped = stampedForms.has(form);
+    if (!quiet && !stamped) continue;
     s.send('a', payload);
-    const replies = select(await s.read(form, REPLY), KEEPALIVE, 'a', { rules: ['KA-03'] });
+    const replies = select(await s.read(form, REPLY), KEEPALIVE, 'a', { rules: ['KA-03'] })
+      .filter((p) => quiet || p.data.subarray(0, 10).equals(payload.subarray(0, 10)));
     require(replies.length, 'an answer to compare with the KEEPALIVE', [], { setup: true });
     require(replies.every((p) => p.data.subarray(0, payload.length).equals(payload)),
       `all bytes of ${form} at the start of the answer`, packetShape(replies));
+    judged++;
   }
+  if (!quiet) s.note(`The receiver sends KEEPALIVE on its own; ${judged} stamped forms judged`);
 }
 
 async function rxKeepaliveSuffix(s: Script, vectors: Vectors) {
@@ -56,9 +65,9 @@ async function rxKaIdle(s: Script, vectors: Vectors) {
   await s.read('keepalive-idle', ATTRIBUTION_WINDOW);
 }
 
-function validWitness(data: Buffer, vectors: Vectors): boolean {
-  return keepaliveResponse(data) && (data.length !== 38 ||
-    data.subarray(10, 14).equals(vectors['keepalive-extended'].subarray(10, 14)));
+// A KEEPALIVE of any length, with any payload, can answer a KEEPALIVE (KA-02).
+function validWitness(data: Buffer, _vectors: Vectors): boolean {
+  return keepaliveResponse(data);
 }
 
 function sawKeepalive(trace: Trace, vectors: Vectors): boolean {

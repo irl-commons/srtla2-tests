@@ -12,7 +12,7 @@ import { importLabels, importRows, readChecked, remainingGroups, reuseKeys } fro
 import { testsIdentity } from '../src/results.ts';
 import type { ResultRow } from '../src/results.ts';
 import { sha256 } from '../src/spec.ts';
-import { suite } from '../src/suite.ts';
+import { givesRow, suite } from '../src/suite.ts';
 
 const repositoryRoot = fileURLToPath(new URL('../', import.meta.url));
 const repository = 'https://github.com/example/tests';
@@ -25,7 +25,7 @@ const pins = {
 };
 const cases = suite.filter((item) => item.role === 'receiver');
 const coverage = Object.fromEntries(cases.map(({ name }) => [name, 3]));
-const rules = [...new Set(cases.filter((item) => !item.observe).flatMap((item) => item.rules))];
+const rules = [...new Set(cases.filter(givesRow).flatMap((item) => item.rules))];
 const trial = {
   status: 'passed', reason: null, max_event_loop_delay_ns: 12_000_000,
   label: null, detail: null, step: null, exit_seconds: null, exit_step: null,

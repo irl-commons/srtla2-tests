@@ -9,11 +9,13 @@ const [item] = cases;
 const offer = '9201' + vectors.reg1.subarray(2).toString('hex');
 
 // The receiver's answer to each KEEPALIVE, by request length; null for none.
-function fixture(answer: (request: Buffer) => Buffer | null): Record<string, Answer[]> {
-  const answers: Record<string, Answer[]> = { create: [['a', offer, 0.01]], 'join-a': [['a', '9202', 0.01]] };
+// `own`: a KEEPALIVE that the receiver sends on its own in every window, as a heartbeat.
+function fixture(answer: (request: Buffer) => Buffer | null, own?: Buffer): Record<string, Answer[]> {
+  const heartbeat: Answer[] = own ? [['a', own.toString('hex'), 0.2]] : [];
+  const answers: Record<string, Answer[]> = { create: [['a', offer, 0.01]], 'join-a': [['a', '9202', 0.01]], idle: heartbeat };
   for (const [i, length] of keepaliveLengths.entries()) {
     const reply = answer(keepaliveOfLength(length, i + 1));
-    answers[`keepalive-${length}`] = reply ? [['a', reply.toString('hex'), 0.01]] : [];
+    answers[`keepalive-${length}`] = [...(reply ? [['a', reply.toString('hex'), 0.01] as Answer] : []), ...heartbeat];
   }
   answers.reg2 = [['a', '9202', 0.01]];
   answers.reg1 = [['a', '9210', 0.01]];
@@ -54,4 +56,27 @@ test('SEC-07 needs answers to the 2- and 10-byte KEEPALIVE for a pass', async ()
   const outcome = await play(fixture((request) => (request.length === 2 ? null : request)));
   assert.equal(outcome.status, 'inconclusive');
   assert.equal(outcome.label, 'an answer to the 2-byte KEEPALIVE');
+});
+
+test('SEC-07 does not take a KEEPALIVE the receiver sends on its own for an answer', async () => {
+  const own = keepaliveOfLength(10, 1_700_000_000_000);
+  const copies = await play(fixture((request) => request, own));
+  assert.equal(copies.status, 'passed', copies.detail);
+  const padded = await play(fixture(padTo32, own));
+  assert.equal(padded.status, 'failed', padded.detail);
+  assert.match(padded.detail, /32-byte answer to a 10-byte request/);
+});
+
+test('KA-03 judges only stamped answers from a receiver that sends KEEPALIVE on its own', async () => {
+  const { cases: kaCases } = await import('../src/cases/keepalive-receiver.ts');
+  const { withLengths } = await import('../src/cases/keepalive-lengths.ts');
+  const echo = kaCases.find((entry) => entry.name === 'rx-keepalive-payload')!;
+  const all = withLengths(vectors);
+  const own = keepaliveOfLength(10, 1_700_000_000_000).toString('hex');
+  const answers: Record<string, Answer[]> = { create: [['a', offer, 0.01]], 'join-a': [['a', '9202', 0.01]], 'keepalive-idle': [['a', own, 0.5]] };
+  for (const form of ['keepalive-len11', 'keepalive-len100', 'keepalive-len1400']) {
+    answers[form] = [['a', all[form].toString('hex'), 0.01], ['a', own, 0.1]];
+  }
+  const outcome = await assess(echo, new FixtureReplay(answers), vectors);
+  assert.equal(outcome.status, 'passed', outcome.detail);
 });

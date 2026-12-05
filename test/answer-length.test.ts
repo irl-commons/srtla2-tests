@@ -42,3 +42,13 @@ test('SEC-07 judges against the longest request it could answer', () => {
   const trace = [send(1, vectors['keepalive-bare']), send(1.1, vectors['keepalive-timestamp-padded']), read(reply(padded('9000'), 1.2))];
   assert.equal(check(trace), undefined);
 });
+
+test('SEC-07 matches a stamped answer to its own request, and skips unstamped ones from a receiver that sends KEEPALIVE on its own', () => {
+  const ten = Buffer.from('9000' + '0000000000000003', 'hex');
+  const own = padded('9000' + '0000018c00000000');
+  const trace = [send(1, vectors['keepalive-bare']), send(1.5, ten), read(reply(own, 1.6))];
+  assert.equal(check(trace)?.longestRequest, 10);
+  assert.equal(longerAnswer(trace as Script['trace'], { quiet: false }), undefined);
+  const paddedTrace = [send(1, vectors['keepalive-bare']), send(1.5, ten), read(reply(padded(ten.toString('hex')), 1.6))];
+  assert.equal(longerAnswer(paddedTrace as Script['trace'], { quiet: false })?.longestRequest, 10);
+});

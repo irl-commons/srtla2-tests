@@ -60,3 +60,18 @@ test('REG-19 needs two seconds watched after the REG1 before a program exit', as
   assert.equal((await play(answers(), () => false, () => 4.5)).status, 'inconclusive');
   assert.equal((await play(answers(), () => false, () => 5.5)).status, 'passed');
 });
+
+test('REG-19 watches two seconds after a late first REG1', async () => {
+  const late = fixture([probe('a', a, 0.01), probe('b', b, 0.01)], [reg1('a', a, 5.5)]);
+  const moved = await play({ ...late, 'after-reg1': [reg1('b', b, 1)] });
+  assert.equal(moved.status, 'failed', moved.detail);
+  const stayed = await play({ ...late, 'after-reg1': [reg1('a', a, 1)] });
+  assert.equal(stayed.status, 'passed', stayed.detail);
+});
+
+test('REG-19 needs a probe on link b, not any traffic there', async () => {
+  const heartbeat = ['b', '9000', 0.01, b] as unknown as Answer;
+  const outcome = await play(fixture([probe('a', a, 0.01), heartbeat], [reg1('a', a, 0.05)]));
+  assert.equal(outcome.status, 'inconclusive', outcome.detail);
+  assert.equal(outcome.label, 'a probe on link b');
+});

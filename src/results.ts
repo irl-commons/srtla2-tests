@@ -99,9 +99,17 @@ export function labelsFor(
     if (row.verdict !== 'inconclusive') continue;
     const base = { program: profile.name, role: profile.role, rule: row.rule };
     const ruleCases = cases.filter((test) => test.rules.includes(row.rule));
-    if (ruleCases.length && ruleCases.every((test) => suite.find((item) => item.name === test.case)?.measured)) {
-      const measurements = ruleCases.flatMap((test) => test.rounds.flatMap((round) => (round.measurement ? [round.measurement] : [])));
+    // A measured row carries the counts of every trial; a row with a trial that has none (the program
+    // exited, or the harness failed) is labelled like any other below.
+    if (ruleCases.length && ruleCases.every((test) => suite.find((item) => item.name === test.case)?.measured &&
+      test.rounds.length && test.rounds.every((round) => round.measurement))) {
+      const measurements = ruleCases.flatMap((test) => test.rounds.map((round) => round.measurement!));
       labels.push({ ...base, label: 'measured', measurements });
+      continue;
+    }
+    if (ruleCases.length && ruleCases.every((test) => suite.find((item) => item.name === test.case)?.measured)) {
+      const exits = ruleCases.flatMap((test) => test.rounds.flatMap((round) => (round.exit ? [round.exit.at_seconds] : [])));
+      if (exits.length) labels.push({ ...base, label: 'not exercised', exits_after_seconds: Math.min(...exits) });
       continue;
     }
     const judged = cases.filter((test) => test.rules.includes(row.rule) && caseVerdict(test, row.rule) !== undefined);

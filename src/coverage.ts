@@ -1,7 +1,7 @@
 import { runs } from './live.ts';
 import type { Profile } from './profile.ts';
 import type { ResultRow } from './results.ts';
-import { caseApplies, paddingPairs, suite } from './suite.ts';
+import { caseApplies, givesRow, paddingPairs, suite } from './suite.ts';
 import type { Role } from './wire.ts';
 
 export interface ProfileKey {
@@ -19,7 +19,7 @@ export function checkRuleRows(
   rows: readonly ResultRow[],
 ): void {
   const applicable = suite.filter(
-    (test) => test.role === role && !test.observe && caseApplies(test, start),
+    (test) => test.role === role && givesRow(test) && caseApplies(test, start),
   );
   const rules = new Set(applicable.flatMap((test) => test.rules));
   const pairArms = new Set<string>(Object.values(paddingPairs).flat());

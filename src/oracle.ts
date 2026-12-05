@@ -295,8 +295,11 @@ export async function assess(
     reason = 'program_exited';
     if (exitAt !== undefined) exit = { at_seconds: Number(exitAt.toFixed(3)), step: stepAt(script.trace, exitAt) };
   }
-  // An observation spoiled by the harness stays inconclusive with that reason, so that it is run again.
-  if (test.observe && !(status === 'inconclusive' && (reason === 'fixture_timing' || reason === 'transport_error'))) {
+  // An observation spoiled by the harness stays inconclusive with that reason, so that it is run again. So does
+  // a measured observation whose program exited, since its counts would look like those of a strict limit.
+  const kept = status === 'inconclusive' &&
+    (reason === 'fixture_timing' || reason === 'transport_error' || (test.measured === true && reason === 'program_exited'));
+  if (test.observe && !kept) {
     if (detail) script.note(detail);
     status = 'observation';
     detail = script.observations.join('\n');
@@ -313,7 +316,7 @@ export async function assess(
     ...(exit ? { exit } : {}),
     ...(reason ? { reason } : {}),
     ...(status === 'passed' && script.reaction ? { reaction: script.reaction } : {}),
-    ...(test.measured && script.measurement ? { measurement: script.measurement } : {}),
+    ...(test.measured && status === 'observation' && script.measurement ? { measurement: script.measurement } : {}),
     trace: script.receipt(),
     ...(control ? { control } : {}),
     ...(failedRule ? { failedRule } : {}),

@@ -97,6 +97,9 @@ export function reactionVerdict(bare: Outcome, padded: Outcome): Outcome {
   return same ? { status: 'passed', detail } : { status: 'failed', detail, failedRule: 'FMT-03' };
 }
 
+// A case gives a results row if it judges, or if it is an observation whose counts the row carries (SEC-06).
+export const givesRow = (test: Pick<Case, 'observe' | 'measured'>): boolean => !test.observe || test.measured === true;
+
 export function caseApplies(test: Case, start: Pick<Profile, 'srt_endpoint' | 'srt_input'>): boolean {
   return !test.external || (start.srt_endpoint !== 'internal' && start.srt_input !== 'internal');
 }
