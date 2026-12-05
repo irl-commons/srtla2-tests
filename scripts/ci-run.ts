@@ -46,7 +46,8 @@ async function runShard(indexPath: string, output: string, expected: string[], r
       completed.flatMap((item) => item.result.results),
     ),
   );
-  const content = JSON.stringify({ result: results, coverage, trials: completed.map((item) => item.trials) });
+  const labels = completed.flatMap((item) => item.labels);
+  const content = JSON.stringify({ result: results, labels, coverage, trials: completed.map((item) => item.trials) });
   await mkdir(output, { recursive: true, mode: 0o700 });
   await writeFile(join(output, 'shard.json'), content, { mode: 0o600 });
   await writeFile(join(output, 'shard.json.sha256'), `${sha256(content)}  shard.json\n`, { mode: 0o600 });

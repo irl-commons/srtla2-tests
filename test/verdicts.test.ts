@@ -45,7 +45,7 @@ for (const [form, length] of [
 test('KA-02 cannot credit a bare response amid idle traffic', async () => {
   const name = 'rx-ka-keepalive-bare';
   const control: Answers = { ...examples[name].controlAnswers, 'keepalive-idle': [['a', '9000']] };
-  const result = await replayWithControl(name, { ...example(name), ...examples[name].mutationControls }, control);
+  const result = await replayWithControl(name, example(name), control);
   assert.equal(result.status, 'not testable');
 });
 
@@ -58,20 +58,44 @@ test('KA-02 attributes a matching timestamp even amid idle traffic', async () =>
 
 test('KA-02 rejects a matching timestamp in an invalid extended reply', async () => {
   const name = 'rx-ka-keepalive-timestamp';
-  const answers: Record<string, Answer[]> = { ...example(name), 'post-probe-join': [['a', '9202']] };
-  answers.probe = [['a', answers.probe[0][1].slice(0, 20) + '00'.repeat(28)]];
+  const answers: Record<string, Answer[]> = example(name);
+  answers.probe = [['a', answers.probe[0][1].slice(0, 20) + '00'.repeat(28)], ['a', '9202']];
   const control: Answers = { ...examples[name].controlAnswers, 'keepalive-idle': [['a', '9000']] };
   assert.equal((await replayWithControl(name, answers, control)).status, 'inconclusive');
 });
 
-test('KA-02 silence or replies only on the wrong link stay inconclusive', async () => {
+test('KA-02 silence fails only while the same-link control is answered in time', async () => {
   const name = 'rx-ka-keepalive-bare';
-  const answers: Record<string, Answer[]> = {
-    ...example(name), 'post-probe-join': [['a', '9202']], probe: [['b', '9000']],
-  };
+  const answers: Record<string, Answer[]> = { ...example(name), probe: [['b', '9000']] };
   assert.equal((await replayWithControl(name, answers)).status, 'inconclusive');
   answers.probe = [];
   assert.equal((await replayWithControl(name, answers)).status, 'inconclusive');
+  answers.probe = [['b', '9000'], ['b', '9202']];
+  assert.equal((await replayWithControl(name, answers)).status, 'inconclusive');
+  answers.probe = [['a', '9202', 2.5]];
+  assert.equal((await replayWithControl(name, answers)).status, 'inconclusive');
+  answers.probe = [['b', '9000'], ['a', '9202', 0.2]];
+  const failed = await replayWithControl(name, answers);
+  assert.equal(failed.status, 'failed', failed.detail);
+  assert.equal(failed.failedRule, 'KA-02');
+});
+
+test('REG-09 silence fails only while the same-link KEEPALIVE control is answered in time', async () => {
+  const name = 'rx-reg1-in-group';
+  const answers: Record<string, Answer[]> = example(name);
+  const echo = '9000000001aebc974ed0';
+  answers['in-group'] = [];
+  assert.equal((await replay(name, answers)).status, 'inconclusive');
+  answers['in-group'] = [['a', echo, 2.5]];
+  assert.equal((await replay(name, answers)).status, 'inconclusive');
+  answers['in-group'] = [['b', echo, 0.1]];
+  assert.equal((await replay(name, answers)).status, 'inconclusive');
+  answers['in-group'] = [['a', echo, 0.1]];
+  const failed = await replay(name, answers);
+  assert.equal(failed.status, 'failed', failed.detail);
+  assert.equal(failed.failedRule, 'REG-09');
+  answers['in-group'] = [['a', echo, 0.1], ['a', '9210', 3]];
+  assert.equal((await replay(name, answers)).status, 'passed');
 });
 
 for (const [seconds, rule] of [[4, 'TMO-01'], [10, 'TMO-05']] as const) {
@@ -232,7 +256,7 @@ for (const [name, step] of [
   });
 }
 
-for (const name of ['tx-bare-ngp', 'tx-padded-ngp']) {
+for (const name of ['tx-bare-ngp']) {
   test(`${name} cannot use spontaneous REG1 as a response witness`, async () => {
     const fixture = suite.find((item) => item.name === name)!;
     const answers = example(name);

@@ -9,7 +9,7 @@ import { startProgram, waitForProgram } from './program.ts';
 import { checkBinary } from './profile.ts';
 import type { Profile } from './profile.ts';
 import { vectors } from './spec.ts';
-import { caseApplies, paddingPairs, paddingTrialVerdict, suite } from './suite.ts';
+import { caseApplies, paddingPairs, paddingTrialVerdict, reactionPairs, reactionVerdict, suite } from './suite.ts';
 
 export const runs = 3;
 export const eventLoopLimitNs = 50_000_000;
@@ -210,6 +210,14 @@ export async function runCases(
     const armA = byName.get(bare);
     const armB = byName.get(padded);
     if (!armA || !armB) continue;
+    if (reactionPairs.has(name)) {
+      result.push({
+        case: name,
+        rules: ['FMT-03'],
+        rounds: armA.rounds.map((round, index) => reactionVerdict(round, armB.rounds[index])),
+      });
+      continue;
+    }
     const status = paddingTrialVerdict(
       armA.rounds.map((round) => round.status),
       armB.rounds.map((round) => round.status),

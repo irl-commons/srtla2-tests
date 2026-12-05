@@ -34,7 +34,7 @@ test('one row per rule with unanimous cases and failure precedence', () => {
   ];
   assert.deepEqual(
     Object.fromEntries(rowsFor(profile, cases, date).map((row) => [row.rule, row.verdict])),
-    { 'REG-01': 'inconclusive', 'REG-02': 'fail', 'REG-03': 'pass' },
+    { 'REG-01': 'inconclusive', 'REG-02': 'fail', 'REG-03': 'pass', 'REG-05': 'inconclusive' },
   );
 });
 

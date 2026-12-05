@@ -1,4 +1,4 @@
-import type { Case, Status } from './oracle.ts';
+import type { Case, Outcome, Status } from './oracle.ts';
 import type { Profile } from './profile.ts';
 import { cases as acknowledgmentsReceiver } from './cases/acknowledgments-receiver.ts';
 import { cases as acknowledgmentsSender } from './cases/acknowledgments-sender.ts';
@@ -61,13 +61,34 @@ export const unobservable = {
 
 export const paddingPairs = {
   'tx-reg3-padding': ['tx-bare-reg3', 'tx-padded-reg3'],
-  'tx-ngp-padding': ['tx-bare-ngp', 'tx-padded-ngp'],
+  'tx-ngp-padding': ['tx-ngp-bare-reaction', 'tx-ngp-padded-reaction'],
   'tx-keepalive-bare-liveness-padding': ['tx-live-keepalive-bare', 'tx-live-keepalive-bare-padded'],
   'tx-keepalive-timestamp-liveness-padding': [
     'tx-live-keepalive-timestamp',
     'tx-live-keepalive-timestamp-padded',
   ],
 } as const;
+
+// Pairs judged by comparing what each arm's sender did next, trial by trial, instead of by the
+// arms' own verdicts. Delays of the first REG1 may differ by this much.
+export const reactionPairs: ReadonlySet<string> = new Set(['tx-ngp-padding']);
+export const reactionTolerance = 0.5;
+
+const describe = (outcome: Outcome) =>
+  outcome.reaction?.kind === 'REG1' ? `REG1 after ${outcome.reaction.delay_seconds} s` : outcome.reaction ? 'no REG1' : outcome.status;
+
+export function reactionVerdict(bare: Outcome, padded: Outcome): Outcome {
+  const detail = `Bare: ${describe(bare)}. Padded: ${describe(padded)}`;
+  if (!bare.reaction || !padded.reaction) {
+    const status = paddingVerdict(bare.status, padded.status);
+    return status === 'inconclusive' ? { status, detail, reason: 'missing_witness' } : { status, detail };
+  }
+  const same = bare.reaction.kind === padded.reaction.kind && (
+    bare.reaction.kind === 'none' ||
+    Math.abs((bare.reaction.delay_seconds ?? 0) - (padded.reaction.delay_seconds ?? 0)) <= reactionTolerance
+  );
+  return same ? { status: 'passed', detail } : { status: 'failed', detail, failedRule: 'FMT-03' };
+}
 
 export function caseApplies(test: Case, start: Pick<Profile, 'srt_endpoint' | 'srt_input'>): boolean {
   return !test.external || (start.srt_endpoint !== 'internal' && start.srt_input !== 'internal');

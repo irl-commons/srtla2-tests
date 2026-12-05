@@ -7,7 +7,7 @@ import { runCases } from './live.ts';
 import { verifyNetworkIsolation } from './netns.ts';
 import { fileDigest, loadBuiltProfile, loadProfile } from './profile.ts';
 import type { Role } from './wire.ts';
-import { formatResults, rowsFor, testsIdentity, writeResults } from './results.ts';
+import { formatResults, labelsFor, rowsFor, testsIdentity, writeResults } from './results.ts';
 import type { Results } from './results.ts';
 import { suite } from './suite.ts';
 import { diagnosticsFor } from './trials.ts';
@@ -98,8 +98,9 @@ async function main(): Promise<void> {
         const trials = diagnosticsFor({ program: profile.name, role: profile.role }, cases);
         // Receipts travel compressed; the host writes them, so the program never gets a writable mount.
         const receipts = kept && gzipSync(JSON.stringify(Object.fromEntries(kept))).toString('base64');
+        const labels = labelsFor(profile, cases, rows);
         console.log(JSON.stringify({
-          result: JSON.parse(formatResults(identity, rows)), coverage, trials, ...(receipts ? { receipts } : {}),
+          result: JSON.parse(formatResults(identity, rows)), labels, coverage, trials, ...(receipts ? { receipts } : {}),
         }));
       } else if (file) await writeResults(file, identity, rows);
     }

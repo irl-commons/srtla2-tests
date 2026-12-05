@@ -1,5 +1,5 @@
 import type { Case, Script } from '../oracle.ts';
-import { require } from '../oracle.ts';
+import { NotApplicable, require } from '../oracle.ts';
 import type { Packet, Vectors } from '../wire.ts';
 import { REG1, REG2, wireType } from '../wire.ts';
 import {
@@ -67,11 +67,14 @@ async function txRetrySpacing(
     }
   }
   const pairs = values(byPath).flatMap((repeats) => zip(repeats, repeats.slice(1)));
-  require(truth(
-    pairs,
-  ), 'a timer-driven repeat of the same unanswered registration on one link', packetShape(
-    iterable(traffic).map(([_, p]) => p),
-  ), { setup: true });
+  // The rule limits how often a sender repeats. A sender that never repeats on a link within the
+  // window is outside its condition.
+  if (!truth(pairs)) {
+    throw new NotApplicable(
+      `No repeat of the same unanswered registration on one link. Saw ${JSON.stringify(packetShape(iterable(traffic).map(([_, p]) => p)))}`,
+      'no repeat of the same unanswered registration on one link',
+    );
+  }
   const gaps = [];
   for (const [[previous, one], [current, two]] of iterable(pairs)) {
     one.rules.add(rule);

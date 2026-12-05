@@ -1,0 +1,70 @@
+# Suite changes after the freeze
+
+The suite was frozen against the SRTLA2 v5.3 rules before its first program run. A change to a verdict after that point gets a new freeze name and an entry here. Each entry gives the reason, the frozen assertion and the revised one. The rules themselves are unchanged. Runs of earlier freezes keep their artifacts and their results.
+
+## v5.3.1 · Rulings for conditions that never arose
+
+The weekly run of `1e0413b` left 60 rows inconclusive. Its trial detail sorted them by cause. Many cases waited for a condition that the program never produced: a repeat, a move, a new Sender ID or a new socket. Others had only `not testable` clauses left, or lacked a packet that depends on a rule the program had already failed. This freeze makes those causes explicit in the trial detail and the row labels, and rules on the cases where absence decides the rule. Verdicts still come only from packets.
+
+### v5.3.1-01 · Trial detail and receipts
+
+- **Reason:** The runner computed the expectation that decided each trial and its outcome text, then dropped both. Without them, an inconclusive row cannot be traced to a cause.
+- **Frozen:** `trials.json` held status, reason code and event-loop delay. Packet receipts stayed on the runner.
+- **Revised:** `trials.json` adds `label`, `detail`, the last read `step`, and for an exited program `exit_seconds` and `exit_step`. Paths are removed and the text is bounded. Each shard uploads its packet receipts as a separate artifact, kept for 14 days. No verdict changes.
+
+### v5.3.1-02 · Row labels
+
+- **Reason:** "Inconclusive" covered rows that cannot be decided from packets at all, rows that wait on a failed prerequisite, and rows whose condition never arose.
+- **Frozen:** One verdict per row: pass, fail or inconclusive.
+- **Revised:** `results.json` is unchanged. A new `labels.json` labels each inconclusive row whose trials show why it is undecided: `not observable`, `not exercised` (with `exits_after_seconds` when the program exited) or `blocked` (with `blocked_by`). The receiver ACK and ACK-format cases name ACK-02 as the rule they need.
+
+### v5.3.1-03 · ERR-03 · No repeat
+
+- **Rule:** "A sender that repeats REG1 or REG2 on a link SHOULD do so at most once per second."
+- **Frozen:** No repeat within the 14-second window left the case inconclusive (`a timer-driven repeat of the same unanswered registration on one link`).
+- **Revised:** No repeat means the rule's condition never arose. The case is `not applicable`, and the other ERR-03 case decides the row.
+
+### v5.3.1-04 · REG-02 · No new Sender ID
+
+- **Rule:** "A sender MUST ignore a REG2 from the receiver unless bytes 2 to 129 are a Sender ID that it sent for its current attempt to create a group …"
+- **Frozen:** `tx-attempt-new-id-late` waited for a later REG1 with a different Sender ID and stayed inconclusive without one.
+- **Revised:** If every later REG1 and REG2 keeps the first Sender ID, there is no earlier attempt that a REG2 could refer to, and the case is `not applicable`. Without any later REG1, the case stays inconclusive.
+
+### v5.3.1-05 · REG-14 · No move
+
+- **Rule:** "A sender SHOULD wait at least one second for an answer before it sends REG1 on another link."
+- **Frozen:** The move-wait and phase cases needed a move of the unanswered REG1 to the other link (`a move of the unanswered REG1 to an observed second link`).
+- **Revised:** The rule only limits early moves. An unanswered REG1 that stays on its link passes, provided that both of these hold:
+  - the other link showed traffic, such as a startup probe;
+  - the program was still running one second after the REG1.
+
+  A later exit does not undo the pass. Without traffic on the other link, the case stays inconclusive.
+
+### v5.3.1-06 · FMT-03 · REG_NGP compared directly
+
+- **Rule:** "A sender MUST treat a REG3, REG_ERR or REG_NGP … that is padded with zero bytes to 32 bytes like the one without padding …"
+- **Frozen:** Both arms were the REG-06 trial with a no-stimulus control. A sender that sends REG1 without REG_NGP had no usable control, so both arms and the pair were inconclusive.
+- **Revised:** The pair `tx-ngp-padding` compares two arms without a control: `tx-ngp-bare-reaction` and `tx-ngp-padded-reaction`. Each arm answers the latest registration packet of a fresh sender's first 1.5 seconds with REG_NGP: a REG2 probe if there is one, else REG1. It then records the first REG1 after it. A trial pair passes when both arms sent REG1 with delays within 0.5 s of each other, or neither did. Any other result fails. `tx-padded-ngp` is removed. `tx-bare-ngp` keeps judging REG-06.
+
+### v5.3.1-07 · REG-06 and REG-14 · Senders that open with REG1
+
+- **Rules:** REG-06: "A sender that has no registered link and no open REG1 SHOULD send REG1 on a link where REG_NGP answered its own REG2." REG-14, phase cases: REG_NGP answers the two startup probes at a chosen phase.
+- **Frozen:** Both kinds of case need REG2 startup probes before any REG1. A sender that sends REG1 first, or sends REG1 in the no-stimulus control without any REG_NGP, left them inconclusive with a missing witness.
+- **Revised:** Neither case can arise for such a sender. Its REG1 is not caused by a REG_NGP, and it has no probe for REG_NGP to answer. These trials keep the inconclusive verdict with the reason `not_exercised`, so the row reads `not exercised`. A sender that neither probes nor sends REG1 still lacks a witness.
+
+### v5.3.1-08 · REG-12 · A path that drops for a moment
+
+- **Rule:** "A sender that knows its group ID SHOULD send REG2 on a link before it sends SRT datagrams there again, if it has opened a new socket for the link …"
+- **Frozen:** `tx-replacement-socket-reg2-first` waited for the sender to open a new socket by itself.
+- **Revised:** After confirmed SRT data flows, the harness closes its listening socket for 1.5 seconds and reopens it on the same port. The sender's datagrams draw ICMP port unreachable in that time, the usual cause for a replacement socket. A sender that keeps its socket leaves the case inconclusive, as before.
+
+### v5.3.1-09 · Exits
+
+- **Reason:** Some senders exit during a long unanswered or silent stretch. The suite judges the process as started. It does not model a supervisor that restarts it.
+- **Revised:** Rows whose open cases all ended in an exit are labelled `not exercised`, with the earliest exit time. Their verdict stays inconclusive.
+
+### v5.3.1-10 · KA-02 and REG-09 · Silence beside an answered control
+
+- **Rules:** KA-02: "A receiver MUST answer a KEEPALIVE of 2, 10, 32 or 38 bytes that arrives on a registered link, on that link." REG-09: "A receiver SHOULD answer REG1 from a registered address with REG_ERR." TMO-07 adds: "A test can take an answer as missing if it has not come after one second and the time on the path."
+- **Frozen:** Silence after the KEEPALIVE or REG1 left the case inconclusive, because the suite did not apply the TMO-07 sentence.
+- **Revised:** The suite applies that sentence with a 2-second window and a control on the same link. Together with the KEEPALIVE probe it sends the group's REG2. Together with REG1 it sends a stamped KEEPALIVE. Silence fails the rule only if the control was answered on the same link within 2 seconds: REG3 for the REG2, the stamp echo for the KEEPALIVE. An answer that comes later still counts. Without an answered control, silence stays inconclusive, since the link or the registration may have been lost. An unreadable KEEPALIVE on the link also keeps KA-02 inconclusive.

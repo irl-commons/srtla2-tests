@@ -1,11 +1,11 @@
-import { readFile, readdir, writeFile } from 'node:fs/promises';
+import { access, readFile, readdir, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { checkRuleRows } from '../src/coverage.ts';
 import { idPattern, shaPattern } from '../src/profile.ts';
-import { formatResults, writeResults } from '../src/results.ts';
-import type { ResultRow, Results, TestsIdentity } from '../src/results.ts';
+import { formatLabels, formatResults, writeResults } from '../src/results.ts';
+import type { ResultRow, Results, RowLabel, TestsIdentity } from '../src/results.ts';
 import { REQUIREMENTS_DIGEST, sha256 } from '../src/spec.ts';
 import type { BuildGroup, Declaration } from './ci-plan.ts';
 import { declaration, plan } from './ci-plan.ts';
@@ -110,6 +110,24 @@ export async function importRows(
   return JSON.parse(formatResults(tests, reusable)).results;
 }
 
+// Labels of the reused rows, from the source run's labels.json. A source without one (an older
+// run) gives none; one that names other results or rows is refused.
+export async function importLabels(directory: string, reused: readonly ResultRow[]): Promise<RowLabel[]> {
+  const path = join(directory, 'labels.json');
+  if (!reused.length || !await access(path).then(() => true, () => false)) return [];
+  const [results, labels] = await Promise.all([readChecked(join(directory, 'results.json')), readChecked(path)]);
+  const parsed: { tests: TestsIdentity; results_sha256: string; labels: RowLabel[] } = JSON.parse(labels.text);
+  const { tests, results: rows }: Results = JSON.parse(results.text);
+  if (parsed.results_sha256 !== results.digest || !Array.isArray(parsed.labels)) {
+    throw new Error('Invalid source row labels');
+  }
+  if (formatLabels(tests, results.digest, rows, parsed.labels) !== labels.text) throw new Error('Invalid source row labels');
+  const programs = new Set(reused.map(({ program }) => program));
+  const kept = parsed.labels.filter(({ program }) => programs.has(program));
+  formatLabels(tests, results.digest, reused, kept);
+  return kept;
+}
+
 export function remainingGroups(groups: BuildGroup[], reused: ResultRow[]): BuildGroup[] {
   const reusedPrograms = new Set(reused.map((row) => row.program));
   return groups.map((group) => ({
@@ -147,11 +165,12 @@ if (import.meta.main) {
   const programs = await Promise.all(groups.flatMap((group) => group.programs.map((id) => declaration(packageRoot, id))));
   const repository = `https://github.com/${process.env.GITHUB_REPOSITORY}`;
   const reused = directory ? await importRows(packageRoot, programs, directory, repository, sourceCommit) : [];
+  const labels = directory ? await importLabels(directory, reused) : [];
   const include = remainingGroups(groups, reused);
   const matrix = JSON.stringify({ include });
   const outputs = [
     `matrix=${matrix}`, `has_work=${include.length > 0}`, `needs_gst=${include.some((group) => group.image === 'gst')}`,
-    `reused=${gzipSync(JSON.stringify(reused)).toString('base64')}`,
+    `reused=${gzipSync(JSON.stringify({ results: reused, labels })).toString('base64')}`,
   ];
   console.log(outputs.join('\n'));
 }

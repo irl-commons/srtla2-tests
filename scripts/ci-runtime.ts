@@ -6,7 +6,8 @@ import { gunzipSync } from 'node:zlib';
 import { checkCoverage } from '../src/coverage.ts';
 import type { ProfileCoverage } from '../src/coverage.ts';
 import { checkIdentity, idPattern } from '../src/profile.ts';
-import type { Results, TestsIdentity } from '../src/results.ts';
+import { formatLabels } from '../src/results.ts';
+import type { Results, RowLabel, TestsIdentity } from '../src/results.ts';
 import { verifyProfileTrials } from '../src/trials.ts';
 import type { Role } from '../src/wire.ts';
 
@@ -231,7 +232,9 @@ export async function writeRuntimeReceipts({ id, role }: Pick<RuntimeProfile, 'i
 }
 
 export function verifyRuntimeReport({ id, role, commit }: RuntimeProfile, identity: TestsIdentity, stdout: string) {
-  const report: { result: Results; coverage: ProfileCoverage; trials: unknown; receipts?: unknown } = JSON.parse(stdout);
+  const report: {
+    result: Results; labels?: RowLabel[]; coverage: ProfileCoverage; trials: unknown; receipts?: unknown;
+  } = JSON.parse(stdout);
   const { tests, results } = report.result;
   if (
     tests.repository !== identity.repository ||
@@ -245,5 +248,8 @@ export function verifyRuntimeReport({ id, role, commit }: RuntimeProfile, identi
   }
   const profile = { program: id, role };
   checkCoverage([profile], [report.coverage]);
-  return { ...report, trials: verifyProfileTrials(profile, report.trials) };
+  const labels = report.labels ?? [];
+  if (!Array.isArray(labels)) throw new Error(`Unexpected row labels for ${id}.${role}`);
+  formatLabels(identity, '0'.repeat(64), results, labels);
+  return { ...report, labels, trials: verifyProfileTrials(profile, report.trials) };
 }

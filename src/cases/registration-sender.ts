@@ -1,7 +1,7 @@
 import { checkSenderCadence } from './sender-cadence.ts';
 import { replyToProbe, unansweredProbeControl } from './registration-probe.ts';
 import type { Case, Script } from '../oracle.ts';
-import { require } from '../oracle.ts';
+import { NotApplicable, require } from '../oracle.ts';
 import type { Packet, Vectors } from '../wire.ts';
 import {
   KEEPALIVE,
@@ -75,6 +75,7 @@ const SCENARIO_6 = 'post-reg1-probe';
 const SCENARIO_7 = 'closed-path';
 const NEVER_SENT = false;
 const NEVER_SENT_2 = true;
+const INTERRUPT = 1.5;
 
 async function txReg1Length(s: Script, vectors: Vectors) {
   await reg1(s, vectors);
@@ -148,6 +149,18 @@ async function firstMoveRequests(s: Script, v: Vectors) {
   return add(traffic, await readTimed(s, 'after-eligible-probes', 2.4));
 }
 
+// REG-14 only limits early moves. An unanswered REG1 that stays on its link for at least a second,
+// while the other link is shown to work, keeps the rule; a later exit does not undo that.
+function stayed(
+  s: Script, rule: string, started: number, origin: Packet, others: readonly Packet[],
+): void {
+  require(any(iterable(others).map((p) => has(new Set(['a', 'b']), p.link) && !equal(p.link, origin.link))),
+    'traffic on the second link, or a move of the unanswered REG1 to it', packetShape(others), { setup: true });
+  origin.rules.add(rule);
+  s.note('The unanswered REG1 stayed on its link for the whole window');
+  s.settle(started + 1);
+}
+
 async function txMoveWait({ rule }: { rule: string }, s: Script, vectors: Vectors) {
   const first = await firstMoveRequests(s, vectors);
   const traffic = add(first, await readTimed(s, 'wait-unanswered-reg1', 8));
@@ -160,9 +173,7 @@ async function txMoveWait({ rule }: { rule: string }, s: Script, vectors: Vector
     iterable(requests.slice(1)).filter(([at, p]) => !equal(p.link, origin.link)),
     null,
   );
-  require(move, 'a move of the unanswered REG1 to an observed second link', packetShape(
-    iterable(requests).map(([_, p]) => p),
-  ), { setup: true });
+  if (!move) return stayed(s, rule, started, origin, iterable(traffic).map(([_, p]) => p));
   const [at, target] = move;
   origin.rules.add(rule);
   target.rules.add(rule);
@@ -211,6 +222,10 @@ async function txNewSocket(
   require(any(
     iterable(packets).map((p) => equal(p.data, control) && has(values(peers), p.peer)),
   ), 'SRT flows on a confirmed original socket', packetShape(packets), { setup: true });
+  // A path that goes away for a moment: the sender's next datagrams draw ICMP port unreachable,
+  // which is the usual cause for a sender to open a replacement socket.
+  s.send('endpoint', srtPacket(780));
+  await s.interrupt('path-unreachable', INTERRUPT);
   const rejoined = toSet();
   const tested = toSet();
   const misses = [];
@@ -262,7 +277,7 @@ async function phaseProbes(s: Script, phase: number): Promise<[number, Record<st
         REG1,
       ),
     ), 'two startup probes before any autonomous REG1', packetShape(iterable(traffic).map(([_, p]) => p)), {
-      setup: true,
+      setup: true, reason: 'not_exercised',
     });
     for (const [at, p] of iterable(traffic)) {
       if (
@@ -313,9 +328,7 @@ async function txReg1Phase({ phase, rule }: { phase: number; rule: string }, s: 
     iterable(requests.slice(1)).filter(([at, p]) => !equal(p.link, original.link)),
     null,
   );
-  require(move, 'a first move while the REG1 remained unanswered', packetShape(
-    iterable(requests).map(([_, p]) => p),
-  ), { setup: true });
+  if (!move) return stayed(s, rule, began, original, [...values(probes), ...iterable(traffic).map(([_, p]) => p)]);
   const [at, target] = move;
   const gap = subtract(at, began);
   for (const p of [original, target]) {
@@ -386,6 +399,17 @@ async function txAttempt(
     } else {
       changed = equal(scenario, 'new-id-late');
       requests = regPackets(later, REG1);
+      // A sender that keeps its Sender ID across later REG1s never starts a new attempt, so a
+      // REG2 for an earlier attempt cannot arise.
+      if (
+        truth(changed) && truth(requests) &&
+        add(requests, regPackets(later, REG2)).every((p) => equal(senderId(p), senderId(initial)))
+      ) {
+        throw new NotApplicable(
+          `Every later REG1 kept the first Sender ID. Saw ${JSON.stringify(packetShape(later))}`,
+          'no later attempt with a different Sender ID',
+        );
+      }
       move = firstMatch(
         iterable(requests).filter((p) =>
           truth(

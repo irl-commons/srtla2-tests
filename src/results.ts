@@ -2,9 +2,11 @@ import { writeFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import type { CaseRuns } from './live.ts';
 import { runs } from './live.ts';
+import type { Outcome } from './oracle.ts';
 import type { Profile } from './profile.ts';
 import { checkIdentity, idPattern, shaPattern } from './profile.ts';
 import { requirements, REQUIREMENTS_DIGEST, sha256 } from './spec.ts';
+import { caseApplies, suite } from './suite.ts';
 import type { Role } from './wire.ts';
 
 type Verdict = 'pass' | 'fail' | 'inconclusive';
@@ -16,6 +18,20 @@ export interface ResultRow {
   verdict: Verdict;
   runs: number;
   date: string;
+}
+// Why an inconclusive row could not be decided, when the trials show it. The verdict stays
+// "inconclusive"; the label explains it and lives in labels.json beside results.json.
+export const rowLabels = ['not observable', 'not exercised', 'blocked'] as const;
+export type RowLabelKind = (typeof rowLabels)[number];
+export interface RowLabel {
+  program: string;
+  role: Role;
+  rule: string;
+  label: RowLabelKind;
+  // For "blocked": the failed rules this row's cases need.
+  blocked_by?: string[];
+  // For "not exercised": the earliest exit, in seconds after the trial started.
+  exits_after_seconds?: number;
 }
 export interface TestsIdentity {
   repository: string;
@@ -45,8 +61,69 @@ function caseVerdict(test: CaseRuns, rule: string): Verdict | undefined {
   return 'inconclusive';
 }
 
+type TrialKind = 'untestable' | 'exited' | 'unexercised' | 'open';
+
+function trialKind(round: Outcome): TrialKind {
+  if (round.status === 'not testable') return 'untestable';
+  if (round.status === 'not applicable') return 'unexercised';
+  if (round.status !== 'inconclusive') return 'open';
+  if (round.reason === 'program_exited') return 'exited';
+  if (round.reason === 'not_exercised') return 'unexercised';
+  if (round.reason === 'control_unavailable' && round.control?.reason === 'not_exercised') return 'unexercised';
+  return 'open';
+}
+
+function blockedBy(test: CaseRuns, failed: ReadonlySet<string>): string[] | undefined {
+  const needs = suite.find((item) => item.name === test.case)?.needs ?? [];
+  const missing = test.rounds.every((round) => round.status === 'inconclusive' && round.reason === 'missing_witness');
+  const blocking = needs.filter((rule) => failed.has(rule));
+  return missing && blocking.length ? blocking : undefined;
+}
+
+// Labels follow the trials of the cases that did not pass: only "not testable" clauses left
+// (not observable), the condition never arose because the program exited or did not take the
+// stimulus (not exercised), or the packet to judge depends on a rule the program failed (blocked).
+export function labelsFor(
+  profile: Pick<Profile, 'name' | 'role'>,
+  cases: readonly CaseRuns[],
+  rows: readonly ResultRow[],
+): RowLabel[] {
+  const failed = new Set(rows.filter((row) => row.verdict === 'fail').map((row) => row.rule));
+  const labels: RowLabel[] = [];
+  for (const row of rows) {
+    if (row.verdict !== 'inconclusive') continue;
+    const base = { program: profile.name, role: profile.role, rule: row.rule };
+    const judged = cases.filter((test) => test.rules.includes(row.rule) && caseVerdict(test, row.rule) !== undefined);
+    if (!judged.length) {
+      // Every case of the rule found its condition absent (see rowsFor).
+      labels.push({ ...base, label: 'not exercised' });
+      continue;
+    }
+    const open = judged.filter((test) => caseVerdict(test, row.rule) === 'inconclusive');
+    if (!open.length) continue;
+    const kinds = open.flatMap((test) => test.rounds.map(trialKind));
+    if (kinds.every((kind) => kind === 'untestable')) {
+      labels.push({ ...base, label: 'not observable' });
+      continue;
+    }
+    if (kinds.every((kind) => kind !== 'open')) {
+      const exits = open.flatMap((test) => test.rounds.flatMap((round) =>
+        trialKind(round) === 'exited' && round.exit ? [round.exit.at_seconds] : []));
+      labels.push({
+        ...base, label: 'not exercised', ...(exits.length ? { exits_after_seconds: Math.min(...exits) } : {}),
+      });
+      continue;
+    }
+    const blocking = open.map((test) => blockedBy(test, failed));
+    if (blocking.every((rules) => rules !== undefined)) {
+      labels.push({ ...base, label: 'blocked', blocked_by: [...new Set(blocking.flat())].sort() });
+    }
+  }
+  return labels;
+}
+
 export function rowsFor(
-  profile: Pick<Profile, 'name' | 'role' | 'commit'>,
+  profile: Pick<Profile, 'name' | 'role' | 'commit'> & Partial<Pick<Profile, 'srt_endpoint' | 'srt_input'>>,
   cases: readonly CaseRuns[],
   date: string,
 ): ResultRow[] {
@@ -54,10 +131,12 @@ export function rowsFor(
   const byRule = new Map<string, Verdict[]>();
   for (const test of cases) {
     for (const rule of test.rules) {
+      if (!requirements.has(rule)) throw new Error(`Unknown rule ${rule}`);
+      // A rule whose every applicable case found its condition absent keeps an inconclusive row.
+      const listed = suite.find((item) => item.name === test.case);
+      if (!test.observe && (!listed || caseApplies(listed, profile)) && !byRule.has(rule)) byRule.set(rule, []);
       const verdict = caseVerdict(test, rule);
       if (!verdict) continue;
-      if (!requirements.has(rule)) throw new Error(`Unknown rule ${rule}`);
-      if (!byRule.has(rule)) byRule.set(rule, []);
       byRule.get(rule)!.push(verdict);
     }
   }
@@ -68,12 +147,54 @@ export function rowsFor(
     rule,
     verdict: verdicts.includes('fail')
       ? 'fail'
-      : verdicts.every((result) => result === 'pass')
+      : verdicts.length && verdicts.every((result) => result === 'pass')
         ? 'pass'
         : 'inconclusive',
     runs,
     date,
   }));
+}
+
+const labelKey = (label: RowLabel) => [label.program, label.role, label.rule].join('\0');
+
+// Labels name inconclusive rows of the results they sit beside, once each, and nothing else.
+export function formatLabels(
+  identity: TestsIdentity, resultsSha256: string, rows: readonly ResultRow[], labels: readonly RowLabel[],
+): string {
+  if (!/^[a-f0-9]{64}$/.test(resultsSha256)) throw new Error('Expected the digest of results.json');
+  const verdicts = new Map(rows.map((row) => [key(row), row.verdict]));
+  const seen = new Set<string>();
+  const sorted = labels.map((entry) => {
+    const { program, role, rule, label, blocked_by: blocked, exits_after_seconds: exits } = entry;
+    const failed = (other: string) => verdicts.get([program, role, other].join('\0')) === 'fail';
+    if (
+      verdicts.get(labelKey(entry)) !== 'inconclusive' || seen.has(labelKey(entry)) ||
+      !rowLabels.includes(label) ||
+      (blocked !== undefined) !== (label === 'blocked') ||
+      (blocked !== undefined && (
+        !Array.isArray(blocked) || !blocked.length || blocked.some((other) => !failed(other)) ||
+        blocked.some((other, index) => index > 0 && other <= blocked[index - 1])
+      )) ||
+      (exits !== undefined && (label !== 'not exercised' || typeof exits !== 'number' || !Number.isFinite(exits) || exits < 0))
+    ) throw new Error('Invalid or duplicate row label');
+    seen.add(labelKey(entry));
+    return {
+      program, role, rule, label,
+      ...(blocked ? { blocked_by: [...blocked] } : {}),
+      ...(exits !== undefined ? { exits_after_seconds: exits } : {}),
+    };
+  }).sort((a, b) => (labelKey(a) < labelKey(b) ? -1 : labelKey(a) > labelKey(b) ? 1 : 0));
+  const tests = testsIdentity(identity.repository, identity.commit);
+  if (identity.spec !== tests.spec) throw new Error('Labels spec digest mismatch');
+  return JSON.stringify({ tests, results_sha256: resultsSha256, labels: sorted }, null, 2) + '\n';
+}
+
+export async function writeLabels(
+  path: string, identity: TestsIdentity, resultsSha256: string, rows: readonly ResultRow[], labels: readonly RowLabel[],
+): Promise<void> {
+  const content = formatLabels(identity, resultsSha256, rows, labels);
+  await writeFile(path, content, { mode: 0o600 });
+  await writeFile(path + '.sha256', `${sha256(content)}  ${basename(path)}\n`, { mode: 0o600 });
 }
 
 export function testsIdentity(repository: string, commit: string): TestsIdentity {

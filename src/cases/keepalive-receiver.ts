@@ -13,6 +13,10 @@ import { expectShort, packetShape, registered, registerForTest } from './fixture
 
 const REPLY = 0.3;
 const ATTRIBUTION_WINDOW = 3;
+// The draft lets a test take an answer as missing once one second and the path time have passed
+// (TMO-07). The suite allows two seconds, and only while the receiver answers another packet on the
+// same link in that time.
+export const SILENCE = 2;
 const KEEPALIVE_FORMS = [
   'keepalive-bare',
   'keepalive-timestamp',
@@ -69,9 +73,12 @@ async function rxKaAttribution(form: string, stamped: boolean, s: Script, vector
   const quiet = !sawKeepalive(control, vectors) && !sawKeepalive(s.receipt(), vectors);
   const probe = Buffer.from(vectors[form]);
   if (stamped) probe.writeBigUInt64BE(BigInt(s.wallMillis(-30000)), 2);
+  const sent = s.transport.elapsed();
   s.send('a', probe);
-  const replies = select(await s.read('probe', ATTRIBUTION_WINDOW), KEEPALIVE, 'a')
-    .filter((p) => validWitness(p.data, vectors));
+  // Same-link control: the REG2 of the registered group, answered with REG3.
+  s.send('a', group);
+  const window = await s.read('probe', ATTRIBUTION_WINDOW);
+  const replies = select(window, KEEPALIVE, 'a').filter((p) => validWitness(p.data, vectors));
   const tagged = stamped && replies.find((p) => p.data.subarray(0, 10).equals(probe.subarray(0, 10)));
   const witness = tagged || (quiet ? replies[0] : undefined);
   if (witness) {
@@ -79,10 +86,16 @@ async function rxKaAttribution(form: string, stamped: boolean, s: Script, vector
     return;
   }
 
-  s.send('a', group);
-  expectShort(await s.read('post-probe-join', 1.2), 'a', REG3, [], { setup: true });
+  const answered = select(window, REG3, 'a')
+    .some((p) => p.data.length === 2 && p.receivedAt - sent <= SILENCE);
+  require(answered, `REG3 for the same-link control within ${SILENCE} s`, packetShape(window), { setup: true });
   if (replies.length) throw new NotTestable('A same-link KEEPALIVE is indistinguishable from the no-stimulus traffic');
-  require(false, 'an attributable same-link KEEPALIVE in the observation window', [], { setup: true });
+  const others = select(window, KEEPALIVE, 'a');
+  require(!others.length, 'no KEEPALIVE on the same link that could be a malformed answer', packetShape(others),
+    { setup: true });
+  select(window, REG3, 'a', { rules: ['KA-02'] });
+  require(false, `a KEEPALIVE answer on the same link within ${SILENCE} s`,
+    'no KEEPALIVE answer while the same-link control was answered', { rule: 'KA-02' });
 }
 
 export const cases: readonly Case[] = [

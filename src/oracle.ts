@@ -5,6 +5,7 @@ export type Status = 'passed' | 'failed' | 'inconclusive' | 'not testable' | 'no
 export const inconclusiveReasons = [
   'missing_witness', 'start_failed', 'not_ready', 'program_exited', 'links_unavailable',
   'control_unavailable', 'capture_limit', 'transport_error', 'timing_margin', 'fixture_timing', 'event_loop_delay',
+  'not_exercised',
 ] as const;
 export type InconclusiveReason = (typeof inconclusiveReasons)[number];
 export type Answer = readonly [string, string, number?, Peer?];
@@ -19,6 +20,8 @@ export interface Case {
   readonly observe?: boolean;
   readonly external?: boolean;
   readonly control?: Case['play'];
+  // Rules whose failure leaves this case without the packet it judges.
+  readonly needs?: readonly string[];
   play(s: Script, vectors: Vectors): Promise<void>;
 }
 
@@ -37,6 +40,9 @@ export interface Transport {
   wallMillis(offset?: number): number;
   send(link: string, data: Buffer, peer: Peer | null): void;
   read(step: string, seconds: number): Promise<Packet[]>;
+  // Closes the harness listening socket for a while, so the sender's datagrams draw ICMP port
+  // unreachable, then reopens it on the same port.
+  interrupt?(seconds: number): Promise<void>;
 }
 
 interface SendEvent {
@@ -76,6 +82,14 @@ export class Inconclusive extends Error {
   }
 }
 export class NotTestable extends Error {}
+// The condition the case judges never arose, so the rule does not apply to this trial.
+export class NotApplicable extends Error {
+  readonly label?: string;
+  constructor(message: string, label?: string) {
+    super(message);
+    this.label = label;
+  }
+}
 
 // Absolute paths never leave the runner in a detail or label.
 export function scrubPaths(text: string): string {
@@ -101,6 +115,9 @@ export class Script {
 
   readonly transport: Transport;
   readonly control?: Outcome;
+  // A verdict that rests only on traffic before this time survives a later program exit.
+  settledAt?: number;
+  reaction?: Reaction;
 
   constructor(transport: Transport, control?: Outcome) {
     this.transport = transport;
@@ -133,6 +150,21 @@ export class Script {
     this.observations.push(observation);
   }
 
+  settle(at: number): void {
+    this.settledAt = at;
+  }
+
+  react(reaction: Reaction): void {
+    this.reaction = reaction;
+  }
+
+  // Interrupts the harness side of the wire, where the transport supports it.
+  async interrupt(step: string, seconds: number): Promise<void> {
+    const at_seconds = this.transport.elapsed();
+    await (this.transport.interrupt ? this.transport.interrupt(seconds) : this.transport.read(step, seconds));
+    this.trace.push({ action: 'read', step, at_seconds, window_seconds: seconds, packets: [] });
+  }
+
   receipt(): Trace {
     return this.trace.map((event) =>
       event.action === 'read'
@@ -149,9 +181,16 @@ export interface ProgramExit {
   step: string | null;
 }
 
+// What a comparison arm saw after its stimulus: the first REG1 and its delay, or none.
+export interface Reaction {
+  kind: 'REG1' | 'none';
+  delay_seconds?: number;
+}
+
 export interface Outcome {
   status: Status;
   detail: string;
+  reaction?: Reaction;
   // The expectation that decided the trial, as written in the case.
   label?: string;
   // The last read window of the trial.
@@ -203,8 +242,9 @@ export async function assess(
   try {
     await test.play(script, vectors);
   } catch (error) {
-    if (error instanceof Failure || error instanceof Inconclusive) label = error.label ?? error.message;
-    else if (error instanceof NotTestable) label = error.message;
+    if (error instanceof Failure || error instanceof Inconclusive || error instanceof NotApplicable) {
+      label = error.label ?? error.message;
+    } else if (error instanceof NotTestable) label = error.message;
     if (error instanceof Failure) {
       status = 'failed';
       failedRule = error.rule;
@@ -214,15 +254,21 @@ export async function assess(
       status = 'inconclusive';
       reason = error.reason;
     } else if (error instanceof NotTestable) status = 'not testable';
+    else if (error instanceof NotApplicable) status = 'not applicable';
     else throw error;
     detail = error.message;
   }
-  if ((status === 'passed' || status === 'not testable' || reason === 'missing_witness') && running && !running()) {
+  const exitAt = running && !running() ? exitedAt?.() : undefined;
+  const settledBeforeExit =
+    status === 'passed' && script.settledAt !== undefined && exitAt !== undefined && exitAt >= script.settledAt;
+  if (
+    (status === 'passed' || status === 'not testable' || status === 'not applicable' || reason === 'missing_witness') &&
+    running && !running() && !settledBeforeExit
+  ) {
     status = 'inconclusive';
     detail = ['Program exited during the observation window', detail].filter(Boolean).join('. ');
     reason = 'program_exited';
-    const at = exitedAt?.();
-    if (at !== undefined) exit = { at_seconds: Number(at.toFixed(3)), step: stepAt(script.trace, at) };
+    if (exitAt !== undefined) exit = { at_seconds: Number(exitAt.toFixed(3)), step: stepAt(script.trace, exitAt) };
   }
   if (test.observe) {
     if (detail) script.note(detail);
@@ -240,6 +286,7 @@ export async function assess(
     ...(step !== null ? { step } : {}),
     ...(exit ? { exit } : {}),
     ...(reason ? { reason } : {}),
+    ...(status === 'passed' && script.reaction ? { reaction: script.reaction } : {}),
     trace: script.receipt(),
     ...(control ? { control } : {}),
     ...(failedRule ? { failedRule } : {}),

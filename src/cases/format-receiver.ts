@@ -167,12 +167,14 @@ export const cases: readonly Case[] = [
   {
     name: 'rx-ack-reserved',
     role: 'receiver',
+    needs: ['ACK-02'],
     rules: ['FMT-05'],
     play: (s, vectors) => ackFormat({ rule: RULE }, s, vectors),
   },
   {
     name: 'rx-ack-no-padding',
     role: 'receiver',
+    needs: ['ACK-02'],
     rules: ['FMT-06'],
     play: (s, vectors) => ackFormat({ rule: 'FMT-06' }, s, vectors),
   },

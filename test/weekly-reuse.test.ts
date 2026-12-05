@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { mergeWeekly, packWeeklyShard, successfulShardJobs } from '../scripts/ci-merge.ts';
 import { declaration, plan } from '../scripts/ci-plan.ts';
-import { importRows, readChecked, remainingGroups, reuseKeys } from '../scripts/ci-reuse.ts';
+import { importLabels, importRows, readChecked, remainingGroups, reuseKeys } from '../scripts/ci-reuse.ts';
 import { testsIdentity } from '../src/results.ts';
 import type { ResultRow } from '../src/results.ts';
 import { sha256 } from '../src/spec.ts';
@@ -45,12 +45,19 @@ async function fixtures(root: string) {
   return packageRoot;
 }
 
-function pack(program: keyof typeof pins, identity: typeof first, date: string, trials = directTrials) {
+// With a label, ACK-02 fails and ACK-01 is blocked by it.
+const verdictFor = (rule: string, labelled: boolean) =>
+  !labelled ? 'pass' : rule === 'ACK-02' ? 'fail' : rule === 'ACK-01' ? 'inconclusive' : 'pass';
+const blocked = (program: string) =>
+  ({ program, role: 'receiver', rule: 'ACK-01', label: 'blocked', blocked_by: ['ACK-02'] }) as const;
+
+function pack(program: keyof typeof pins, identity: typeof first, date: string, trials = directTrials, labelled = false) {
   const rows: ResultRow[] = rules.map((rule) => ({
-    program, role: 'receiver', commit: pins[program], rule, verdict: 'pass', runs: 3, date,
+    program, role: 'receiver', commit: pins[program], rule, verdict: verdictFor(rule, labelled), runs: 3, date,
   }));
   const text = JSON.stringify({
-    result: { tests: identity, results: rows }, coverage: [{ program, role: 'receiver', cases: coverage }],
+    result: { tests: identity, results: rows }, labels: labelled ? [blocked(program)] : [],
+    coverage: [{ program, role: 'receiver', cases: coverage }],
     trials: [{ program, role: 'receiver', cases: trials }],
   });
   return packWeeklyShard(text);
@@ -138,7 +145,7 @@ test('a partial result keeps verified shards and a later run combines retained a
     const missing = await mergeWeekly(packageRoot, join(source, 'results.json'), {
       identity: first, reused: [], successfulJobs: [shard(passing), shard(corrupt)],
       packed: {
-        [key(passing)]: pack(passing.programs[0] as keyof typeof pins, first, originalDate),
+        [key(passing)]: pack(passing.programs[0] as keyof typeof pins, first, originalDate, directTrials, true),
         [key(failed)]: pack(failed.programs[0] as keyof typeof pins, first, originalDate),
         [key(corrupt)]: '0'.repeat(64) + ':e30=',
       },
@@ -157,7 +164,12 @@ test('a partial result keeps verified shards and a later run combines retained a
       profiles: [{ program: passing.programs[0], role: 'receiver', cases: directTrials }],
     });
 
+    const sourceLabels = JSON.parse((await readChecked(join(source, 'labels.json'))).text);
+    assert.deepEqual(sourceLabels, { tests: first, results_sha256: file.digest, labels: [blocked(passing.programs[0])] });
+
     const reused = await importRows(packageRoot, programs, source, repository, first.commit);
+    const reusedLabels = await importLabels(source, reused);
+    assert.deepEqual(reusedLabels, [blocked(passing.programs[0])]);
     assert.ok(reused.length > 0);
     assert.ok(reused.every((row) => row.program === passing.programs[0] && row.date === originalDate));
     assert.deepEqual(remainingGroups(groups, reused), [failed, corrupt]);
@@ -165,13 +177,15 @@ test('a partial result keeps verified shards and a later run combines retained a
     const target = join(root, 'target');
     await mkdir(target);
     assert.deepEqual(await mergeWeekly(packageRoot, join(target, 'results.json'), {
-      identity: second, reused, successfulJobs: [shard(failed), shard(corrupt)],
+      identity: second, reused, reusedLabels, successfulJobs: [shard(failed), shard(corrupt)],
       packed: {
         [key(failed)]: pack(failed.programs[0] as keyof typeof pins, second, nextDate),
         [key(corrupt)]: pack(corrupt.programs[0] as keyof typeof pins, second, nextDate),
       },
     }), []);
     const complete = await importRows(packageRoot, programs, target, repository, second.commit);
+    assert.deepEqual(await importLabels(target, complete), [blocked(passing.programs[0])]);
+    assert.deepEqual(await importLabels(target, complete.filter((row) => row.program !== passing.programs[0])), []);
     assert.equal(complete.length, Object.keys(pins).length * rules.length);
     assert.deepEqual(remainingGroups(groups, complete), []);
     assert.ok(complete.every((row) => row.date === (row.program === passing.programs[0] ? originalDate : nextDate)));
@@ -187,6 +201,8 @@ test('a partial result keeps verified shards and a later run combines retained a
     assert.deepEqual(JSON.parse((await readChecked(join(carried, 'trials.json'))).text).profiles, []);
 
     await assert.rejects(importRows(packageRoot, programs, source, repository, second.commit), /Invalid source/);
+    await appendFile(join(target, 'labels.json'), '\n');
+    await assert.rejects(importLabels(target, complete), /Checksum mismatch/);
     await appendFile(join(source, 'results.json'), '\n');
     await assert.rejects(importRows(packageRoot, programs, source, repository, first.commit), /Checksum mismatch/);
   } finally {

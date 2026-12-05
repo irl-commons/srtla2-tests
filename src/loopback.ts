@@ -14,9 +14,9 @@ const LINK_NAMES = ['a', 'b'] as const;
 const MAX_CAPTURE_BYTES = 2 * 1024 * 1024;
 const MAX_CAPTURE_PACKETS = 4096;
 
-async function bind(address: string): Promise<Socket> {
+async function bind(address: string, port = 0): Promise<Socket> {
   const socket = createSocket('udp4');
-  socket.bind(0, address);
+  socket.bind(port, address);
   try {
     await once(socket, 'listening');
     return socket;
@@ -124,8 +124,8 @@ export class Loopback implements Transport {
     this.inbox.push({ link: name, data, peer, received });
   }
 
-  private async addSocket(link: string, address = HOST): Promise<Socket> {
-    const socket = await bind(address);
+  private async addSocket(link: string, address = HOST, port = 0): Promise<Socket> {
+    const socket = await bind(address, port);
     this.sockets.set(link, socket);
     socket.on('error', () => {
       this.error ??= new Inconclusive('Loopback socket error', 'transport_error');
@@ -177,6 +177,23 @@ export class Loopback implements Transport {
     const queued = this.inbox;
     this.inbox = [];
     return queued.map(({ link, data, peer, received }) => new Packet(link, data, received, peer));
+  }
+
+  // Sender trials only: with the listening socket closed, the kernel answers the sender's
+  // datagrams with ICMP port unreachable, as when the far end of a path goes away for a moment.
+  async interrupt(seconds: number): Promise<void> {
+    if (this.role !== 'sender') throw new Error('Only a sender trial can interrupt its listening socket');
+    await this.outgoing;
+    const socket = this.sockets.get('wire')!;
+    const { address, port } = socket.address();
+    this.sockets.delete('wire');
+    await new Promise<void>((resolve) => socket.close(resolve));
+    await delay(Math.round(seconds * 1000));
+    try {
+      await this.addSocket('wire', address, port);
+    } catch {
+      this.error ??= new Inconclusive('Could not reopen the listening socket', 'transport_error');
+    }
   }
 
   async close(): Promise<void> {

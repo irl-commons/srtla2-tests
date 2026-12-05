@@ -32,6 +32,7 @@ import {
   subset,
 } from '../operations.ts';
 import { create, expectShort, join, numbers, packetShape, registered, witnessWindow } from './fixtures.ts';
+import { SILENCE } from './keepalive-receiver.ts';
 
 const REPLY = 0.3;
 const SECOND_ID = Buffer.from(
@@ -128,14 +129,25 @@ async function rxPendingGroupAddress(s: Script, vectors: Vectors) {
 
 async function rxReg1InGroup(s: Script, vectors: Vectors) {
   await registered(s, vectors);
+  const sent = s.transport.elapsed();
   s.send('a', vectors['reg1']);
+  // Same-link control: a stamped KEEPALIVE, answered by its echo.
+  const control = Buffer.from(vectors['keepalive-timestamp']);
+  control.writeBigUInt64BE(BigInt(s.wallMillis(-30000)), 2);
+  s.send('a', control);
   const traffic = await s.read('in-group', LONG_REPLY);
   const replies = select(traffic, null, 'a', { rules: ['REG-09'] }).filter((p) =>
     has(new Set([header(REG2), header(REG_ERR), header(REG3), header(REG_NGP)]), p.data.slice(0, 2)),
   );
-  require(truth(replies), 'a registration response to evaluate', 'silence, no draft deadline', {
-    setup: true,
-  });
+  if (!replies.length) {
+    const answered = select(traffic, KEEPALIVE, 'a').some((p) => keepaliveResponse(p.data) &&
+      p.data.subarray(0, 10).equals(control.subarray(0, 10)) && p.receivedAt - sent <= SILENCE);
+    require(answered, `a KEEPALIVE echo for the same-link control within ${SILENCE} s`, packetShape(traffic), {
+      setup: true,
+    });
+    require(false, `a registration response on the same link within ${SILENCE} s`,
+      'no answer to REG1 while the same-link control was answered', { rule: 'REG-09' });
+  }
   expectShort(replies, 'a', REG_ERR, ['REG-09']);
 }
 

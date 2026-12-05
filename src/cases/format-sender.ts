@@ -1,4 +1,4 @@
-import { replyToProbe, unansweredProbeControl } from './registration-probe.ts';
+import { ngpReaction } from './registration-probe.ts';
 import type { Case, Script } from '../oracle.ts';
 import { require } from '../oracle.ts';
 import type { Packet, Vectors } from '../wire.ts';
@@ -85,12 +85,18 @@ async function txRegerr({ form }: { form: Buffer }, s: Script, vectors: Vectors)
 
 export const cases: readonly Case[] = [
   {
-    name: 'tx-padded-ngp',
+    name: 'tx-ngp-bare-reaction',
     role: 'sender',
     rules: ['FMT-03'],
     links: 1,
-    control: unansweredProbeControl,
-    play: (s, vectors) => replyToProbe(s, vectors, true),
+    play: (s, vectors) => ngpReaction(s, vectors, false),
+  },
+  {
+    name: 'tx-ngp-padded-reaction',
+    role: 'sender',
+    rules: ['FMT-03'],
+    links: 1,
+    play: (s, vectors) => ngpReaction(s, vectors, true),
   },
   {
     name: 'tx-observe-reg-nak',

@@ -81,7 +81,8 @@ test('a queued REG1 before REG_NGP cannot count as the first ERR-03 request', as
     'after-start-probe': [['a', request, -0.08], ['a', request, 0.001]],
     'unanswered-registration': [],
   }), vectors);
-  assert.equal(outcome.status, 'inconclusive');
+  // The queued REG1 pairs with nothing, so no repeat arose and nothing failed.
+  assert.equal(outcome.status, 'not applicable');
 });
 
 test('a queued KEEPALIVE cannot establish post-control KA-01 health', async () => {
