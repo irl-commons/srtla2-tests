@@ -104,3 +104,27 @@ The weekly run of `1e0413b` left 60 rows inconclusive. Its trial detail sorted t
 - **Reason:** The receiver starts fresh for each trial, and every other receiver case sends at most four REG1 or REG2 per second from one address. The two limit observations sent 17 of them in about 1.4 seconds from 127.0.0.1. A receiver's limit per source address could then stand in for its limit on groups or links.
 - **Frozen:** The added links of `rx-unused-group-limit` and `rx-group-link-limit` used ports on 127.0.0.1.
 - **Revised:** Each added link has its own address, 127.0.0.20 to 127.0.0.36. Both cases stay observations without a verdict.
+
+### v5.4-02 · REG-19 · REG1 only after REG_NGP on that link
+
+- **Rule:** "A sender MUST NOT send REG1 on a link unless REG_NGP has come back on that link in answer to a REG2 of the sender."
+- **Frozen:** No rule; a sender did not have to start with a probe.
+- **Revised:** The new case `tx-reg1-after-ngp` leaves the startup probes unanswered for 3 seconds, then answers the latest probe on link a with REG_NGP. Link b gets no answer, and no REG1 is answered. A REG1 on any socket (address and port) without an earlier REG_NGP of the harness there fails: a sender that opens with REG1, one that falls back to REG1 while its probes go unanswered, and one that sends REG1 on link b. One REG_NGP on a socket counts for every later REG1 there. A pass needs a probe on link b and two seconds watched after the first REG1. A sender that sends no REG1 reads `not exercised`.
+
+### v5.4-03 · SEC-06 · A burst from one address, recorded without a verdict
+
+- **Rule:** "A receiver MUST limit, for each source IP address, how many REG1 and REG2 it handles in a given time, and drop the others without an answer." The numbers are up to the receiver.
+- **Frozen:** No rule.
+- **Revised:** The new observation `rx-reg-burst` sends REG2 for unknown groups from 64 ports of 127.0.0.40, 250 per second for 8 seconds, then one more after a 15-second pause. It records the answers per second, the second in which answers first fell short of the sends, whether the REG2 after the pause was answered, and any second in which the harness sent less than 90 % of the rate. It gives no verdict, since the rule names no number.
+
+### v5.4-04 · SEC-07 · No answer longer than its request
+
+- **Rule:** "A receiver SHOULD NOT send an answer that is longer than the packet it answers." It covers the answers to REG1, REG2 and KEEPALIVE, padding included. ACKs and datagrams from the SRT endpoint are not answers in this sense.
+- **Frozen:** No rule; a 32-byte answer to a 2-byte KEEPALIVE was accepted.
+- **Revised:** The new case `rx-answer-length` sends KEEPALIVEs of 2, 3, 10, 11, 32, 38, 100 and 1400 bytes on a registered link, shortest first, then a REG2 for the group and a REG1 from the registered address. Each answer is judged against the longest request of its kind on its link in the 2 seconds before it, so a doubtful pairing never makes an answer look too long. A longer answer fails. A pass needs answers to the 2- and 10-byte KEEPALIVE.
+
+### v5.4-05 · KA-02, KA-03, KA-04, KA-06, TMO-01, DATA-05 · KEEPALIVE of any length
+
+- **Rules:** A KEEPALIVE is its type and a payload of any length. KA-02: "A receiver MUST answer each KEEPALIVE that arrives on a registered link, on that link." KA-03: "The answer to a KEEPALIVE SHOULD start with all bytes of that KEEPALIVE." KA-04: "A sender MUST recognize a KEEPALIVE of any length as a KEEPALIVE."
+- **Frozen:** The suite took a KEEPALIVE of 2, 10 or 38 bytes, or 32 bytes of zero padding, as a KEEPALIVE. `rx-keepalive-echo` compared the first ten bytes.
+- **Revised:** Any datagram of at least 2 bytes with the KEEPALIVE type is a KEEPALIVE. The specification's vectors cover the forms in use, so the suite builds KEEPALIVEs of 3, 11, 100 and 1400 bytes: the type, a time stamp where there is room, then a fixed pattern. They run in new cases beside the existing forms: `rx-ka-keepalive-len*` (KA-02), `rx-sibling-keepalive-len*` (TMO-01), `tx-keepalive-len*` (KA-04, observation), `tx-live-keepalive-len*` (KA-06) and `tx-filter-keepalive-len*` (DATA-05). `rx-keepalive-echo` now asks for all bytes of the KEEPALIVE at the start of the answer, and the new case `rx-keepalive-payload` asks the same for 11, 100 and 1400 bytes. Bytes after the copy are judged under SEC-07.
