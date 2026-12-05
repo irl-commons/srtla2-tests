@@ -104,7 +104,7 @@ test('a case without the packet a failed rule should have sent is blocked by tha
   assert.deepEqual(passing.labels, []);
   const keepalive = labelled(receiver, [
     runsOf('rx-ka-keepalive-timestamp', ['KA-02'], three({ status: 'failed' })),
-    runsOf('rx-keepalive-echo', ['KA-03'], missing('an answer to evaluate its first ten bytes')),
+    runsOf('rx-keepalive-echo', ['KA-03'], missing('an answer to compare with the KEEPALIVE')),
     runsOf('rx-keepalive-clock', ['FMT-07'], missing('current-clock control answer')),
     runsOf('rx-control-response-time', ['TMO-07'], missing('a KEEPALIVE answer to time')),
   ]);

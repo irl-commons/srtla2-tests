@@ -10,6 +10,7 @@ import {
   truth,
 } from '../operations.ts';
 import { expectShort, packetShape, registered, registerForTest } from './fixtures.ts';
+import { lengthForms, stampedForms, withLengths } from './keepalive-lengths.ts';
 
 const REPLY = 0.3;
 const ATTRIBUTION_WINDOW = 3;
@@ -25,18 +26,16 @@ const KEEPALIVE_FORMS = [
   'keepalive-extended',
 ];
 
-async function rxKeepaliveEcho(s: Script, vectors: Vectors) {
-  let payload: Buffer;
-  let replies: Packet[];
+// KA-03: the answer starts with all bytes of the KEEPALIVE. Bytes after them are a matter of SEC-07.
+async function rxKeepaliveEcho(forms: readonly string[], s: Script, vectors: Vectors) {
   await registered(s, vectors);
-  for (const form of iterable(KEEPALIVE_FORMS.slice(1))) {
-    payload = vectors[form];
+  for (const form of forms) {
+    const payload = vectors[form];
     s.send('a', payload);
-    replies = select(await s.read(form, REPLY), KEEPALIVE, 'a', { rules: ['KA-03'] });
-    require(truth(replies), 'an answer to evaluate its first ten bytes', [], { setup: true });
-    require(all(
-      iterable(replies).map((p) => equal(p.data.slice(0, 10), payload.slice(0, 10))),
-    ), `the first ten bytes of ${form}`, packetShape(replies));
+    const replies = select(await s.read(form, REPLY), KEEPALIVE, 'a', { rules: ['KA-03'] });
+    require(replies.length, 'an answer to compare with the KEEPALIVE', [], { setup: true });
+    require(replies.every((p) => p.data.subarray(0, payload.length).equals(payload)),
+      `all bytes of ${form} at the start of the answer`, packetShape(replies));
   }
 }
 
@@ -109,8 +108,16 @@ export const cases: readonly Case[] = [
     role: 'receiver',
     rules: ['KA-03'],
     needs: ['KA-02'],
-    neededPackets: ['an answer to evaluate its first ten bytes'],
-    play: rxKeepaliveEcho,
+    neededPackets: ['an answer to compare with the KEEPALIVE'],
+    play: (s, vectors) => rxKeepaliveEcho(KEEPALIVE_FORMS.slice(1), s, vectors),
+  },
+  {
+    name: 'rx-keepalive-payload',
+    role: 'receiver',
+    rules: ['KA-03'],
+    needs: ['KA-02'],
+    neededPackets: ['an answer to compare with the KEEPALIVE'],
+    play: (s, vectors) => rxKeepaliveEcho(lengthForms.filter((form) => form !== 'keepalive-len3'), s, withLengths(vectors)),
   },
   {
     name: 'rx-keepalive-suffix',
@@ -119,11 +126,11 @@ export const cases: readonly Case[] = [
     observe: true,
     play: rxKeepaliveSuffix,
   },
-  ...KEEPALIVE_FORMS.map((form): Case => ({
+  ...[...KEEPALIVE_FORMS, ...lengthForms].map((form): Case => ({
     name: `rx-ka-${form}`,
     role: 'receiver',
     rules: ['KA-02'],
     control: rxKaIdle,
-    play: (s, vectors) => rxKaAttribution(form, !['keepalive-bare', 'keepalive-bare-padded'].includes(form), s, vectors),
+    play: (s, vectors) => rxKaAttribution(form, stampedForms.has(form), s, withLengths(vectors)),
   })),
 ];

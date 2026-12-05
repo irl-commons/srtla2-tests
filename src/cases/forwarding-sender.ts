@@ -4,6 +4,7 @@ import type { Packet, Vectors } from '../wire.ts';
 import { SRT_DATA, select, srtPacket, wireType } from '../wire.ts';
 import { all, any, describe, equal, iterable, range, truth } from '../operations.ts';
 import { confirm, echo, hasData, packetShape, primeSender, registration, samePath } from './fixtures.ts';
+import { lengthForms, withLengths } from './keepalive-lengths.ts';
 
 const STEP = 0.6;
 const REPLY = 0.3;
@@ -291,4 +292,12 @@ export const cases: readonly Case[] = [
         vectors,
       ),
   },
+  ...lengthForms.filter((form) => form !== 'keepalive-len11').map((form): Case => ({
+    name: `tx-filter-${form}`,
+    role: 'sender',
+    rules: ['DATA-05'],
+    external: true,
+    play: (s, vectors) =>
+      txEndpointFilter({ after: AFTER_2, before: BEFORE_2, rule: 'DATA-05', stimulus: withLengths(vectors)[form] }, s, vectors),
+  })),
 ];

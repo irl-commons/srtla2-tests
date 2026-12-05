@@ -21,6 +21,7 @@ import {
   zip,
 } from '../operations.ts';
 import { confirm, echo, hasData, packetShape, registration, txConfirmedLinks } from './fixtures.ts';
+import { lengthForms, stampedForms, withLengths } from './keepalive-lengths.ts';
 
 const OBSERVE = true;
 const POLL = 0.55;
@@ -126,7 +127,7 @@ async function txKeepaliveLiveness(
   quietRetryAfterHeartbeat = false;
   for (const i of range(13)) {
     payload = vectors[form];
-    if (has(new Set(['keepalive-timestamp', 'keepalive-timestamp-padded', 'keepalive-extended']), form)) {
+    if (stampedForms.has(form)) {
       payload = add(add(payload.slice(0, 2), writeInteger(s.wallMillis(), 8, 'big')), payload.slice(10));
     }
     s.send('a', payload, { peer: peers['a'] });
@@ -219,6 +220,13 @@ export const cases: readonly Case[] = [
     external: true,
     play: (s, vectors) => keepaliveForm({ data: DATA, form: FORM_5 }, s, vectors),
   },
+  ...lengthForms.map((form): Case => ({
+    name: `tx-${form}`,
+    role: 'sender',
+    rules: ['KA-04'],
+    observe: true,
+    play: (s, vectors) => keepaliveForm({ data: DATA, form }, s, withLengths(vectors)),
+  })),
   {
     name: 'tx-idle-keepalive',
     role: 'sender',
@@ -256,4 +264,10 @@ export const cases: readonly Case[] = [
     rules: ['KA-06'],
     play: (s, vectors) => txKeepaliveLiveness({ form: FORM_5, rule: RULE }, s, vectors),
   },
+  ...lengthForms.filter((form) => form !== 'keepalive-len11').map((form): Case => ({
+    name: `tx-live-${form}`,
+    role: 'sender',
+    rules: [RULE],
+    play: (s, vectors) => txKeepaliveLiveness({ form, rule: RULE }, s, withLengths(vectors)),
+  })),
 ];

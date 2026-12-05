@@ -36,12 +36,9 @@ export function shortResponse(data: Buffer, kind: number): boolean {
   );
 }
 
+// A KEEPALIVE is its type and a payload of any length, also none, with no fixed format.
 export function keepaliveResponse(data: Buffer): boolean {
-  return (
-    wireType(data) === KEEPALIVE &&
-    ([2, 10, 38].includes(data.length) ||
-      (data.length === 32 && (!data.subarray(2).some(Boolean) || !data.subarray(10).some(Boolean))))
-  );
+  return data.length >= 2 && wireType(data) === KEEPALIVE;
 }
 
 export function srtPacket(sequence: number, marker = 0): Buffer {

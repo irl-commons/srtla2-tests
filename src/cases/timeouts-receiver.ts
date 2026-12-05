@@ -45,6 +45,7 @@ import {
   registerForTest,
   probeForm,
 } from './fixtures.ts';
+import { lengthForms, withLengths } from './keepalive-lengths.ts';
 
 const LIMIT = 4;
 const RULE = 'TMO-04';
@@ -534,6 +535,12 @@ export const cases: readonly Case[] = [
     rules: ['TMO-01'],
     play: (s, vectors) => rxLinkSibling({ form: FORM_5, rule: 'TMO-01', silent: SILENT }, s, vectors),
   },
+  ...lengthForms.filter((form) => form !== 'keepalive-len11').map((form): Case => ({
+    name: `rx-sibling-${form}`,
+    role: 'receiver',
+    rules: ['TMO-01'],
+    play: (s, vectors) => rxLinkSibling({ form, rule: 'TMO-01', silent: SILENT }, s, withLengths(vectors)),
+  })),
   {
     name: 'rx-sibling-silence',
     role: 'receiver',

@@ -1,20 +1,14 @@
 import { Failure, require } from '../oracle.ts';
 import type { Case, Script } from '../oracle.ts';
-import { KEEPALIVE, header, wireType } from '../wire.ts';
+import { KEEPALIVE, wireType } from '../wire.ts';
 import type { Packet, Vectors } from '../wire.ts';
 import { longerAnswer } from './answer-length.ts';
 import { packetShape, registered } from './fixtures.ts';
+import { keepaliveOfLength } from './keepalive-lengths.ts';
+
+export { keepaliveOfLength };
 
 const reply = 0.5;
-
-// A KEEPALIVE of the given length: the type, then a time stamp that tells the requests apart where the
-// length leaves room for one, then a fixed pattern.
-export function keepaliveOfLength(length: number, stamp: number): Buffer {
-  const data = Buffer.alloc(length, 0xa5);
-  header(KEEPALIVE).copy(data);
-  if (length >= 10) data.writeBigUInt64BE(BigInt(stamp), 2);
-  return data;
-}
 
 // Shortest first: an answer that arrives before the next request can only pair with the requests sent so
 // far, so judging it against the longest of them is exact, and a late answer can only make it more lenient.
