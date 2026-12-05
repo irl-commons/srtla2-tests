@@ -375,3 +375,27 @@ test('DATA-03 can fail two silent paths with working endpoint and link controls'
   answers['fanout-link-control-a'] = [['a', '9202']];
   assert.equal((await replay(name, answers)).status, 'failed');
 });
+
+test('TMO-03 accepts a return datagram padded with zero bytes as the initial return path', async () => {
+  const name = 'rx-endpoint-keepalive-bare';
+  const answers = example(name);
+  const [[link, hex]] = answers['endpoint-0'];
+  answers['endpoint-0'] = [[link, hex + '00'.repeat(12)]];
+  assert.equal((await replay(name, answers)).status, 'passed');
+  answers['endpoint-0'] = [[link, hex + '01' + '00'.repeat(11)]];
+  assert.equal((await replay(name, structuredClone(answers))).status, 'inconclusive');
+});
+
+test('TMO-01 sibling cases answer from the SRT endpoint once its group socket is known', async () => {
+  const name = 'rx-sibling-keepalive-bare';
+  const answers = example(name);
+  const peer = ['127.0.0.1', 40000] as const;
+  answers['sibling-1'] = [...answers['sibling-1'], ['endpoint', srtPacket(100).toString('hex'), 0, peer]];
+  const outcome = await replay(name, answers);
+  assert.equal(outcome.status, 'passed', outcome.detail);
+  const answered = outcome.trace?.filter((event) => event.action === 'send' && event.link === 'endpoint');
+  assert.equal(answered?.length, 4);
+  assert.deepEqual(answered?.[0].action === 'send' && answered[0].peer, peer);
+  const quiet = await replay(name, example(name));
+  assert.equal(quiet.trace?.filter((event) => event.action === 'send' && event.link === 'endpoint').length, 0);
+});

@@ -218,6 +218,28 @@ async function dataProbe(s: Script, link: string, step: string, start: number, {
   return truth(witnesses);
 }
 
+// A live SRT endpoint answers while data flows. Without that, a receiver may treat the endpoint as
+// lost and end the group, which says nothing about link timers ({{endpoint}}).
+function endpointPeer(s: Script) {
+  for (const event of [...s.trace].reverse()) {
+    if (event.action !== 'read') continue;
+    const packet = event.packets.findLast((p) => p.link === 'endpoint' && p.peer);
+    if (packet) return packet.peer;
+  }
+  return undefined;
+}
+
+function answerFromEndpoint(s: Script, sequence: number) {
+  const peer = endpointPeer(s);
+  if (peer) s.send('endpoint', srtPacket(sequence), { peer });
+}
+
+// DATA-06 lets a receiver pad a short SRT datagram from the endpoint with zero bytes.
+function returned(data: Buffer, payload: Buffer): boolean {
+  return data.length >= payload.length && data.subarray(0, payload.length).equals(payload) &&
+    data.subarray(payload.length).every((byte) => byte === 0);
+}
+
 async function healthyControl(s: Script, options: DataProbeOptions = {}) {
   const request = add(add(header(REG1), bytes(reversed(range(128)))), bytes(128));
   const link = 'extra-0';
@@ -297,6 +319,7 @@ async function rxLinkSibling(
     require(truth(
       await dataProbe(s, 'b', `sibling-${i}`, multiply(100, i)),
     ), 'a working sibling throughout', i, { setup: true });
+    answerFromEndpoint(s, add(900, i));
   }
   await awaitTime(s, 'wait-final', add(began, MEMBERSHIP_AGE));
   await timingWitness(s, began, MEMBERSHIP_AGE);
@@ -360,7 +383,7 @@ async function rxGroupEndpoint(
     // Use the initial return path as setup and the later lookup as evidence.
     if (i === 0 && !truth(silent)) {
       require(any(
-        iterable(traffic).map((p) => equal(p.link, 'a') && equal(p.data, payload)),
+        iterable(traffic).map((p) => equal(p.link, 'a') && returned(p.data, payload)),
       ), 'an initial return path from the original SRT endpoint', i, { setup: true });
     }
   }
@@ -404,6 +427,7 @@ export const cases: readonly Case[] = [
     name: 'rx-control-response-time',
     role: 'receiver',
     rules: ['TMO-07'],
+    needs: ['KA-02'],
     play: (s, vectors) => rxResponseTiming({ rule: 'TMO-07' }, s, vectors),
   },
   {

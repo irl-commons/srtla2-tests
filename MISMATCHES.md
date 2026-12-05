@@ -16,7 +16,7 @@ The weekly run of `1e0413b` left 60 rows inconclusive. Its trial detail sorted t
 
 - **Reason:** "Inconclusive" covered rows that cannot be decided from packets at all, rows that wait on a failed prerequisite, and rows whose condition never arose.
 - **Frozen:** One verdict per row: pass, fail or inconclusive.
-- **Revised:** `results.json` is unchanged. A new `labels.json` labels each inconclusive row whose trials show why it is undecided: `not observable`, `not exercised` (with `exits_after_seconds` when the program exited) or `blocked` (with `blocked_by`). The receiver ACK and ACK-format cases name ACK-02 as the rule they need. The KEEPALIVE echo and clock cases (KA-03, FMT-07) name KA-02.
+- **Revised:** `results.json` is unchanged. A new `labels.json` labels each inconclusive row whose trials show why it is undecided: `not observable`, `not exercised` (with `exits_after_seconds` when the program exited) or `blocked` (with `blocked_by`). The receiver ACK and ACK-format cases name ACK-02 as the rule they need. The KEEPALIVE echo, clock and response-time cases (KA-03, FMT-07, TMO-07) name KA-02.
 
 ### v5.3.1-03 · ERR-03 · No repeat
 
@@ -68,3 +68,15 @@ The weekly run of `1e0413b` left 60 rows inconclusive. Its trial detail sorted t
 - **Rules:** KA-02: "A receiver MUST answer a KEEPALIVE of 2, 10, 32 or 38 bytes that arrives on a registered link, on that link." REG-09: "A receiver SHOULD answer REG1 from a registered address with REG_ERR." TMO-07 adds: "A test can take an answer as missing if it has not come after one second and the time on the path."
 - **Frozen:** Silence after the KEEPALIVE or REG1 left the case inconclusive, because the suite did not apply the TMO-07 sentence.
 - **Revised:** The suite applies that sentence with a 2-second window and a control on the same link. Together with the KEEPALIVE probe it sends the group's REG2. Together with REG1 it sends a stamped KEEPALIVE. Silence fails the rule only if the control was answered on the same link within 2 seconds: REG3 for the REG2, the stamp echo for the KEEPALIVE. An answer that comes later still counts. Without an answered control, silence stays inconclusive, since the link or the registration may have been lost. An unreadable KEEPALIVE on the link also keeps KA-02 inconclusive.
+
+### v5.3.1-11 · TMO-03 · A padded return datagram
+
+- **Rule:** DATA-06: "A receiver SHOULD NOT change the bytes of an SRT datagram from the SRT endpoint … It is only a recommendation because a receiver in use pads short ones with zero bytes."
+- **Frozen:** The group-endpoint cases first check that a datagram from the endpoint comes back on the link. They required the same bytes. A receiver that pads short datagrams with zero bytes never showed a return path, so the TMO-03 cases stayed inconclusive.
+- **Revised:** The setup check also accepts the datagram followed by zero bytes. Padding is judged under DATA-06, not here.
+
+### v5.3.1-12 · TMO-01 · A live SRT endpoint beside the sibling link
+
+- **Reason:** The sibling cases kept both links active and let the SRT endpoint stay silent. A real SRT endpoint answers while data flows. A receiver may treat a silent endpoint as lost and end the group, which the rules allow ("Loss of the SRT endpoint"). The case then lost its working sibling and stayed inconclusive, although nothing in it concerned the link timers.
+- **Frozen:** The endpoint sent nothing during the sibling cases.
+- **Revised:** Once the endpoint has seen the group's socket, it sends one SRT datagram back after each sibling probe. The rest of the case is unchanged.
