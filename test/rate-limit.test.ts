@@ -31,35 +31,36 @@ class LateReplay extends FixtureReplay {
 }
 
 const play = (answers: Answers, replay = new FixtureReplay(answers)) => assess(burstCase, replay, vectors);
+const record = async (answers: Answers, replay?: FixtureReplay) =>
+  JSON.parse((await play(answers, replay)).detail.match(/burst from one address: (\{.*\})/)![1]);
 
-test('SEC-06 fails a receiver that answers every REG2 of the burst', async () => {
-  const outcome = await play(fixture(Infinity, true));
-  assert.equal(outcome.status, 'failed', outcome.detail);
-  assert.equal(outcome.failedRule, 'SEC-06');
+test('the burst gives no verdict, even when every REG2 is answered', async () => {
+  for (const answered of [Infinity, 100, 0]) {
+    const outcome = await play(fixture(answered, true));
+    assert.equal(outcome.status, 'observation', outcome.detail);
+  }
 });
 
-test('SEC-06 passes a receiver that drops part of the burst and answers again after the pause', async () => {
-  const outcome = await play(fixture(100, true));
-  assert.equal(outcome.status, 'passed', outcome.detail);
+test('the burst records a receiver that answers everything', async () => {
+  const found = await record(fixture(Infinity, true));
+  assert.equal(found.answered, burst.perSecond * burst.seconds);
+  assert.equal(found.dropsFrom, null);
+  assert.equal(found.answeredAfterPause, true);
+  assert.deepEqual(found.slowSeconds, []);
 });
 
-test('SEC-06 leaves a receiver that stays silent after the pause open', async () => {
-  const outcome = await play(fixture(100, false));
-  assert.equal(outcome.status, 'inconclusive');
-  assert.equal(outcome.label, 'an answer after the pause');
+test('the burst records when drops began and whether answers came back after the pause', async () => {
+  const found = await record(fixture(600, false));
+  assert.equal(found.answered, 600);
+  assert.equal(found.dropsFrom, 2);
+  assert.deepEqual(found.perSecond.slice(0, 3).map((second: { answered: number }) => second.answered), [250, 250, 100]);
+  assert.equal(found.answeredAfterPause, false);
 });
 
-test('SEC-06 leaves a receiver that answers nothing open', async () => {
-  const outcome = await play(fixture(0, true));
-  assert.equal(outcome.status, 'inconclusive');
-  assert.equal(outcome.label, 'an answer to the burst');
-});
-
-test('SEC-06 sets a burst aside that the harness sent too slowly, even if all of it was answered', async () => {
+test('the burst notes the seconds that the harness sent too slowly', async () => {
   const answers = fixture(Infinity, true);
-  const outcome = await play(answers, new LateReplay(answers));
-  assert.equal(outcome.status, 'inconclusive');
-  assert.equal(outcome.reason, 'fixture_timing');
+  const found = await record(answers, new LateReplay(answers));
+  assert.ok(found.slowSeconds.length > 0);
 });
 
 test('the burst sends 2000 REG2 from 64 ports of one address', async () => {
