@@ -160,6 +160,10 @@ test('REG-02 new-id-late counts a startup REG2 with another Sender ID', async ()
   answers['attempt-transition'] = [['b', initial[1], 1.1]];
   const outcome = await play(name, { 'startup-0': answers['startup-0'], 'attempt-transition': answers['attempt-transition'] });
   assert.notEqual(outcome.status, 'not applicable', outcome.detail);
+  // A probe before the first REG1 belongs to the same attempt, whatever its Sender ID.
+  const before = [[initial[0], probe, 0.001, ...initial.slice(3)] as unknown as Answer, initial];
+  const same = await play(name, { 'startup-0': before, 'attempt-transition': [['b', initial[1], 1.1]] });
+  assert.equal(same.status, 'not applicable', same.detail);
 });
 
 test('TMO-01 sibling cases answer the socket that forwarded the probe, not a later stranger', async () => {

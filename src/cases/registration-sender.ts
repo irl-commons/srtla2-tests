@@ -405,11 +405,13 @@ async function txAttempt(
     } else {
       changed = equal(scenario, 'new-id-late');
       requests = regPackets(later, REG1);
-      // A sender that keeps its Sender ID in every REG1 and REG2 it sent, those of the startup
-      // read included, never starts a new attempt, so a REG2 for an earlier attempt cannot arise.
+      // A sender that keeps its Sender ID in every REG1, and in every probe from its first REG1 on,
+      // never starts a new attempt, so a REG2 for an earlier attempt cannot arise. Probes before
+      // the first REG1 belong to the same attempt and may carry other IDs (REG-02).
+      const sinceReg1 = traffic.slice(Math.max(0, traffic.findIndex((p) => equal(p.data.slice(0, 2), header(REG1)))));
       if (
         truth(changed) && truth(requests) &&
-        [...regPackets(traffic, REG1), ...regPackets(traffic, REG2), ...requests, ...regPackets(later, REG2)]
+        [...regPackets(traffic, REG1), ...regPackets(sinceReg1, REG2), ...requests, ...regPackets(later, REG2)]
           .every((p) => equal(senderId(p), senderId(initial)))
       ) {
         throw new NotApplicable(
