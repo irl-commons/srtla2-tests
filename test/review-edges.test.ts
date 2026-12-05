@@ -3,9 +3,9 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { verifyRuntimeReport } from '../scripts/ci-runtime.ts';
 import type { RuntimeProfile } from '../scripts/ci-runtime.ts';
-import { pairRecords, runs, summary, withTimingGuard } from '../src/live.ts';
+import { hostVetoed, pairRecords, runs, summary, withTimingGuard } from '../src/live.ts';
 import type { CaseRuns } from '../src/live.ts';
-import { assess, FixtureReplay } from '../src/oracle.ts';
+import { assess, FixtureReplay, Inconclusive } from '../src/oracle.ts';
 import type { Answer, Outcome, SelfCheck } from '../src/oracle.ts';
 import { profileReport } from '../src/report.ts';
 import { testsIdentity } from '../src/results.ts';
@@ -191,4 +191,29 @@ test('every case that needs another rule names the packets that rule governs', (
   for (const item of suite.filter((entry) => entry.needs?.length)) {
     assert.ok(item.neededPackets?.length, item.name);
   }
+});
+
+test('TMO-05 fails the group only on a REG_NGP that arrived before the 10-second floor', async () => {
+  const name = 'rx-group-reg2-10s';
+  const at = async (offset: number) => {
+    const answers = example(name);
+    answers['group-check'] = [['a', '9211', offset]];
+    return play(name, answers);
+  };
+  const early = await at(0.1);
+  assert.equal(early.status, 'failed', early.detail);
+  const late = await at(0.6);
+  assert.equal(late.status, 'inconclusive', late.detail);
+  assert.equal(late.label, 'a REG_NGP before the 10-second floor');
+});
+
+test('an observation that the harness spoiled stays inconclusive, so that it is run again', async () => {
+  const observation = fixture('rx-unused-group-limit');
+  const spoiled = await assess({ ...observation, play: async () => { throw new Inconclusive('Loopback socket error', 'transport_error'); } },
+    new FixtureReplay({}), vectors);
+  assert.equal(spoiled.status, 'inconclusive');
+  assert.equal(spoiled.reason, 'transport_error');
+  assert.ok(hostVetoed(spoiled));
+  const clean = await assess({ ...observation, play: async (s) => { s.note('seen'); } }, new FixtureReplay({}), vectors);
+  assert.equal(clean.status, 'observation');
 });

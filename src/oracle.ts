@@ -279,7 +279,8 @@ export async function assess(
     reason = 'program_exited';
     if (exitAt !== undefined) exit = { at_seconds: Number(exitAt.toFixed(3)), step: stepAt(script.trace, exitAt) };
   }
-  if (test.observe) {
+  // An observation spoiled by the harness stays inconclusive with that reason, so that it is run again.
+  if (test.observe && !(status === 'inconclusive' && (reason === 'fixture_timing' || reason === 'transport_error'))) {
     if (detail) script.note(detail);
     status = 'observation';
     detail = script.observations.join('\n');

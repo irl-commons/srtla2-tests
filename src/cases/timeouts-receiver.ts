@@ -307,7 +307,11 @@ async function rxGroupFloor({ age, rule }: { age: number; rule: string }, s: Scr
   for (const p of [...known, ...unknown]) p.rules.add(rule);
   require(known.length + unknown.length > 0, 'a REG3 or REG_NGP for the group', packetShape(replies), { setup: true });
   require(!(known.length && unknown.length), 'one kind of answer for the group', packetShape(replies), { setup: true });
-  require(!unknown.length, 'the group still known before the 10-second floor', packetShape(unknown));
+  // A REG_NGP that arrives after the floor may answer a REG2 handled after a lawful removal at 10 seconds.
+  const floor = add(began, 10);
+  const early = unknown.filter((p) => p.receivedAt < floor);
+  require(early.length || !unknown.length, 'a REG_NGP before the 10-second floor', packetShape(unknown), { setup: true });
+  require(!early.length, 'the group still known before the 10-second floor', packetShape(early));
 }
 
 async function rxLinkSibling(
