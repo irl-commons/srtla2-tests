@@ -1,7 +1,7 @@
 import type { Case, Script, Trace } from '../oracle.ts';
 import { NotTestable, require } from '../oracle.ts';
 import type { Packet, Vectors } from '../wire.ts';
-import { KEEPALIVE, REG2, REG3, keepaliveResponse, select } from '../wire.ts';
+import { KEEPALIVE, REG2, REG3, keepaliveResponse, select, shortResponse } from '../wire.ts';
 import {
   all,
   describe,
@@ -51,7 +51,9 @@ async function rxKeepaliveSuffix(s: Script, vectors: Vectors) {
 }
 
 async function rxKaIdle(s: Script, vectors: Vectors) {
-  await registerForTest(s, vectors, REG2, { sameAddress: true });
+  const [, group] = await registerForTest(s, vectors, REG2, { sameAddress: true });
+  // The same REG2 as the trial's same-link control, so that traffic it causes is not credited to the probe.
+  s.send('a', group);
   await s.read('keepalive-idle', ATTRIBUTION_WINDOW);
 }
 
@@ -86,14 +88,15 @@ async function rxKaAttribution(form: string, stamped: boolean, s: Script, vector
     return;
   }
 
-  const answered = select(window, REG3, 'a')
-    .some((p) => p.data.length === 2 && p.receivedAt - sent <= SILENCE);
+  // Only a REG3 that arrived after the REG2 went out answers it.
+  const answered = select(window, null, 'a')
+    .some((p) => shortResponse(p.data, REG3) && p.receivedAt >= sent && p.receivedAt - sent <= SILENCE);
   require(answered, `REG3 for the same-link control within ${SILENCE} s`, packetShape(window), { setup: true });
   if (replies.length) throw new NotTestable('A same-link KEEPALIVE is indistinguishable from the no-stimulus traffic');
   const others = select(window, KEEPALIVE, 'a');
   require(!others.length, 'no KEEPALIVE on the same link that could be a malformed answer', packetShape(others),
     { setup: true });
-  select(window, REG3, 'a', { rules: ['KA-02'] });
+  select(window, null, 'a').filter((p) => shortResponse(p.data, REG3)).forEach((p) => p.rules.add('KA-02'));
   require(false, `a KEEPALIVE answer on the same link within ${SILENCE} s`,
     'no KEEPALIVE answer while the same-link control was answered', { rule: 'KA-02' });
 }

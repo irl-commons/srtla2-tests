@@ -39,7 +39,9 @@ export function withTimingGuard(outcome: Outcome, maxEventLoopDelayNs?: number):
   if (maxEventLoopDelayNs === undefined) return outcome;
   if (
     maxEventLoopDelayNs > eventLoopLimitNs &&
-    (outcome.status === 'passed' || outcome.status === 'failed' || outcome.status === 'not testable')
+    // A measured absence (not applicable) is as timing-dependent as a pass.
+    (outcome.status === 'passed' || outcome.status === 'failed' || outcome.status === 'not testable' ||
+      outcome.status === 'not applicable')
   ) {
     return {
       ...outcome,
@@ -141,7 +143,10 @@ export function clip(text: string, limit = detailLimit): string {
   return clean.length > limit ? clean.slice(0, limit - 1) + '…' : clean;
 }
 
-function summary({ status, detail, label, step, exit, reason, failedRule, maxEventLoopDelayNs }: Outcome): Outcome {
+// What a trial keeps after the run. The reaction stays, because the FMT-03 pairs compare it.
+export function summary(
+  { status, detail, label, step, exit, reason, failedRule, maxEventLoopDelayNs, reaction }: Outcome,
+): Outcome {
   const explained = status !== 'passed' && status !== 'observation';
   return {
     status,
@@ -152,6 +157,7 @@ function summary({ status, detail, label, step, exit, reason, failedRule, maxEve
     reason,
     failedRule,
     maxEventLoopDelayNs,
+    ...(reaction ? { reaction } : {}),
   };
 }
 
@@ -206,6 +212,12 @@ export async function runCases(
         : record,
     );
   }
+  return [...result, ...pairRecords(byName)];
+}
+
+// FMT-03 pair verdicts from the counted rounds of both arms.
+export function pairRecords(byName: ReadonlyMap<string, Pick<CaseRuns, 'rounds'>>): CaseRuns[] {
+  const result: CaseRuns[] = [];
   for (const [name, [bare, padded]] of Object.entries(paddingPairs)) {
     const armA = byName.get(bare);
     const armB = byName.get(padded);

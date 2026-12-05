@@ -156,6 +156,9 @@ function stayed(
 ): void {
   require(any(iterable(others).map((p) => has(new Set(['a', 'b']), p.link) && !equal(p.link, origin.link))),
     'traffic on the second link, or a move of the unanswered REG1 to it', packetShape(others), { setup: true });
+  const watched = s.transport.elapsed() - started;
+  require(watched >= 1, 'one second after the unanswered REG1 inside the window', Number(watched.toFixed(3)),
+    { setup: true });
   origin.rules.add(rule);
   s.note('The unanswered REG1 stayed on its link for the whole window');
   s.settle(started + 1);
@@ -224,13 +227,16 @@ async function txNewSocket(
   ), 'SRT flows on a confirmed original socket', packetShape(packets), { setup: true });
   // A path that goes away for a moment: the sender's next datagrams draw ICMP port unreachable,
   // which is the usual cause for a sender to open a replacement socket.
-  s.send('endpoint', srtPacket(780));
+  // Every marker from here on counts, including the one sent into the interruption.
+  const markers = [srtPacket(780)];
+  s.send('endpoint', markers[0]);
   await s.interrupt('path-unreachable', INTERRUPT);
   const rejoined = toSet();
   const tested = toSet();
   const misses = [];
   for (const i of range(14)) {
     payload = srtPacket(add(781, i));
+    markers.push(payload);
     s.send('endpoint', payload);
     packets = await s.read(`resume-${i}`, 1);
     for (const p of iterable(packets)) {
@@ -250,7 +256,7 @@ async function txNewSocket(
         p.rules.add(rule);
         s.send(p.link, vectors['reg3'], { peer: p.peer });
       }
-      if (equal(p.data, payload)) {
+      if (markers.some((marker) => equal(p.data, marker))) {
         p.rules.add(rule);
         tested.add(p.peer);
         if (!has(rejoined, p.peer)) {
@@ -300,7 +306,7 @@ async function phaseProbes(s: Script, phase: number): Promise<[number, Record<st
   const traffic = await awaitTime(s, 'before-release', release);
   require(!truth(select(traffic, REG1)), 'no REG1 before the chosen probe-response phase', packetShape(
     traffic,
-  ), { setup: true });
+  ), { setup: true, reason: 'not_exercised' });
   require(subtract(s.transport.elapsed(), release) < 0.09, 'probe responses at the chosen phase', round(
     subtract(s.transport.elapsed(), release),
     6,
@@ -399,11 +405,12 @@ async function txAttempt(
     } else {
       changed = equal(scenario, 'new-id-late');
       requests = regPackets(later, REG1);
-      // A sender that keeps its Sender ID across later REG1s never starts a new attempt, so a
-      // REG2 for an earlier attempt cannot arise.
+      // A sender that keeps its Sender ID across all its REG1s, including those of the startup
+      // read, never starts a new attempt, so a REG2 for an earlier attempt cannot arise.
       if (
         truth(changed) && truth(requests) &&
-        add(requests, regPackets(later, REG2)).every((p) => equal(senderId(p), senderId(initial)))
+        [...regPackets(traffic, REG1), ...requests, ...regPackets(later, REG2)]
+          .every((p) => equal(senderId(p), senderId(initial)))
       ) {
         throw new NotApplicable(
           `Every later REG1 kept the first Sender ID. Saw ${JSON.stringify(packetShape(later))}`,

@@ -7,10 +7,10 @@ import { runCases } from './live.ts';
 import { verifyNetworkIsolation } from './netns.ts';
 import { fileDigest, loadBuiltProfile, loadProfile } from './profile.ts';
 import type { Role } from './wire.ts';
-import { formatResults, labelsFor, rowsFor, testsIdentity, writeResults } from './results.ts';
+import { rowsFor, testsIdentity, writeResults } from './results.ts';
 import type { Results } from './results.ts';
 import { suite } from './suite.ts';
-import { diagnosticsFor } from './trials.ts';
+import { profileReport } from './report.ts';
 
 const { values: options, positionals } = parseArgs({
   allowPositionals: true,
@@ -88,21 +88,13 @@ async function main(): Promise<void> {
     const kept = options['stdout-receipts'] ? new Map<string, string>() : undefined;
     const cases = await runCases(profile, kept ?? options.receipts, options.case);
     if (identity) {
-      const rows = rowsFor(profile, cases, date);
       if (stdout) {
-        const coverage = {
-          program: profile.name,
-          role: profile.role,
-          cases: Object.fromEntries(cases.map((item) => [item.case, item.rounds.length])),
-        };
-        const trials = diagnosticsFor({ program: profile.name, role: profile.role }, cases);
         // Receipts travel compressed; the host writes them, so the program never gets a writable mount.
         const receipts = kept && gzipSync(JSON.stringify(Object.fromEntries(kept))).toString('base64');
-        const labels = labelsFor(profile, cases, rows);
         console.log(JSON.stringify({
-          result: JSON.parse(formatResults(identity, rows)), labels, coverage, trials, ...(receipts ? { receipts } : {}),
+          ...profileReport(profile, cases, identity, date), ...(receipts ? { receipts } : {}),
         }));
-      } else if (file) await writeResults(file, identity, rows);
+      } else if (file) await writeResults(file, identity, rowsFor(profile, cases, date));
     }
     return;
   }

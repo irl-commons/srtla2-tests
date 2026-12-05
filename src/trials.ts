@@ -119,7 +119,7 @@ function trialDiagnostic(input: unknown): TrialDiagnostic {
     (status === 'inconclusive' ? reason === null || !reasons.has(reason) : reason !== null) ||
     (delay !== null && (!Number.isSafeInteger(delay) || delay < 0)) ||
     (reason === 'event_loop_delay' && (delay === null || delay <= eventLoopLimitNs)) ||
-    ((status === 'passed' || status === 'failed' || status === 'not testable') &&
+    ((status === 'passed' || status === 'failed' || status === 'not testable' || status === 'not applicable') &&
       delay !== null && delay > eventLoopLimitNs)
   ) throw new Error('Invalid trial diagnostic');
   // A passed trial or an observation carries no explanation; anything there is dropped.

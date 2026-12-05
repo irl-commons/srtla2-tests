@@ -141,7 +141,8 @@ async function rxReg1InGroup(s: Script, vectors: Vectors) {
   );
   if (!replies.length) {
     const answered = select(traffic, KEEPALIVE, 'a').some((p) => keepaliveResponse(p.data) &&
-      p.data.subarray(0, 10).equals(control.subarray(0, 10)) && p.receivedAt - sent <= SILENCE);
+      p.data.subarray(0, 10).equals(control.subarray(0, 10)) && p.receivedAt >= sent &&
+      p.receivedAt - sent <= SILENCE);
     require(answered, `a KEEPALIVE echo for the same-link control within ${SILENCE} s`, packetShape(traffic), {
       setup: true,
     });

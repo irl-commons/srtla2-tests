@@ -22,13 +22,13 @@ The weekly run of `1e0413b` left 60 rows inconclusive. Its trial detail sorted t
 
 - **Rule:** "A sender that repeats REG1 or REG2 on a link SHOULD do so at most once per second."
 - **Frozen:** No repeat within the 14-second window left the case inconclusive (`a timer-driven repeat of the same unanswered registration on one link`).
-- **Revised:** No repeat means the rule's condition never arose. The case is `not applicable`, and the other ERR-03 case decides the row.
+- **Revised:** No repeat means the rule's condition never arose. The case is `not applicable`, and the other ERR-03 case decides the row. Like a pass, such a trial is set aside as inconclusive when the host's event loop lagged by more than 50 ms.
 
 ### v5.3.1-04 · REG-02 · No new Sender ID
 
 - **Rule:** "A sender MUST ignore a REG2 from the receiver unless bytes 2 to 129 are a Sender ID that it sent for its current attempt to create a group …"
 - **Frozen:** `tx-attempt-new-id-late` waited for a later REG1 with a different Sender ID and stayed inconclusive without one.
-- **Revised:** If every later REG1 and REG2 keeps the first Sender ID, there is no earlier attempt that a REG2 could refer to, and the case is `not applicable`. Without any later REG1, the case stays inconclusive.
+- **Revised:** If every REG1 and REG2 keeps the first Sender ID, those of the startup read included, there is no earlier attempt that a REG2 could refer to, and the case is `not applicable`. Without any later REG1, the case stays inconclusive. The host timing check applies as in v5.3.1-03.
 
 ### v5.3.1-05 · REG-14 · No move
 
@@ -36,9 +36,9 @@ The weekly run of `1e0413b` left 60 rows inconclusive. Its trial detail sorted t
 - **Frozen:** The move-wait and phase cases needed a move of the unanswered REG1 to the other link (`a move of the unanswered REG1 to an observed second link`).
 - **Revised:** The rule only limits early moves. An unanswered REG1 that stays on its link passes, provided that both of these hold:
   - the other link showed traffic, such as a startup probe;
-  - the program was still running one second after the REG1.
+  - the case watched the link for at least one second after the REG1, and the program was still running then.
 
-  A later exit does not undo the pass. Without traffic on the other link, the case stays inconclusive.
+  A later exit does not undo the pass. Without traffic on the other link, or with less than one second watched, the case stays inconclusive.
 
 ### v5.3.1-06 · FMT-03 · REG_NGP compared directly
 
@@ -50,13 +50,13 @@ The weekly run of `1e0413b` left 60 rows inconclusive. Its trial detail sorted t
 
 - **Rules:** REG-06: "A sender that has no registered link and no open REG1 SHOULD send REG1 on a link where REG_NGP answered its own REG2." REG-14, phase cases: REG_NGP answers the two startup probes at a chosen phase.
 - **Frozen:** Both kinds of case need REG2 startup probes before any REG1. A sender that sends REG1 first, or sends REG1 in the no-stimulus control without any REG_NGP, left them inconclusive with a missing witness.
-- **Revised:** Neither case can arise for such a sender. Its REG1 is not caused by a REG_NGP, and it has no probe for REG_NGP to answer. These trials keep the inconclusive verdict with the reason `not_exercised`, so the row reads `not exercised`. A sender that neither probes nor sends REG1 still lacks a witness.
+- **Revised:** Neither case can arise for such a sender. Its REG1 is not caused by a REG_NGP, and it has no probe for REG_NGP to answer. These trials keep the inconclusive verdict with the reason `not_exercised`, so the row reads `not exercised`. In the phase cases this includes a REG1 sent after the probes but before the chosen phase. A sender that neither probes nor sends REG1 still lacks a witness.
 
 ### v5.3.1-08 · REG-12 · A path that drops for a moment
 
 - **Rule:** "A sender that knows its group ID SHOULD send REG2 on a link before it sends SRT datagrams there again, if it has opened a new socket for the link …"
 - **Frozen:** `tx-replacement-socket-reg2-first` waited for the sender to open a new socket by itself.
-- **Revised:** After confirmed SRT data flows, the harness closes its listening socket for 1.5 seconds and reopens it on the same port. The sender's datagrams draw ICMP port unreachable in that time, the usual cause for a replacement socket. A sender that keeps its socket leaves the case inconclusive, as before.
+- **Revised:** After confirmed SRT data flows, the harness closes its listening socket for 1.5 seconds and reopens it on the same port. The sender's datagrams draw ICMP port unreachable in that time, the usual cause for a replacement socket. Every SRT marker from the interruption on counts, including the one sent into it. A sender that keeps its socket leaves the case inconclusive, as before.
 
 ### v5.3.1-09 · Exits
 
@@ -67,7 +67,7 @@ The weekly run of `1e0413b` left 60 rows inconclusive. Its trial detail sorted t
 
 - **Rules:** KA-02: "A receiver MUST answer a KEEPALIVE of 2, 10, 32 or 38 bytes that arrives on a registered link, on that link." REG-09: "A receiver SHOULD answer REG1 from a registered address with REG_ERR." TMO-07 adds: "A test can take an answer as missing if it has not come after one second and the time on the path."
 - **Frozen:** Silence after the KEEPALIVE or REG1 left the case inconclusive, because the suite did not apply the TMO-07 sentence.
-- **Revised:** The suite applies that sentence with a 2-second window and a control on the same link. Together with the KEEPALIVE probe it sends the group's REG2. Together with REG1 it sends a stamped KEEPALIVE. Silence fails the rule only if the control was answered on the same link within 2 seconds: REG3 for the REG2, the stamp echo for the KEEPALIVE. An answer that comes later still counts. Without an answered control, silence stays inconclusive, since the link or the registration may have been lost. An unreadable KEEPALIVE on the link also keeps KA-02 inconclusive.
+- **Revised:** The suite applies that sentence with a 2-second window and a control on the same link. Together with the KEEPALIVE probe it sends the group's REG2. Together with REG1 it sends a stamped KEEPALIVE. Silence fails the rule only if the control was answered on the same link within 2 seconds of sending it: REG3 for the REG2 (padded or not), the stamp echo for the KEEPALIVE. A reply that arrived before the control was sent does not count. The KA-02 no-stimulus control sends the same REG2, so traffic that the REG2 causes is not taken for an answer to the KEEPALIVE. An answer that comes later still counts. Without an answered control, silence stays inconclusive, since the link or the registration may have been lost. An unreadable KEEPALIVE on the link also keeps KA-02 inconclusive.
 
 ### v5.3.1-11 · TMO-03 · A padded return datagram
 

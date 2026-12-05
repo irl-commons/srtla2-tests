@@ -248,7 +248,8 @@ export function verifyRuntimeReport({ id, role, commit }: RuntimeProfile, identi
   }
   const profile = { program: id, role };
   checkCoverage([profile], [report.coverage]);
-  const labels = report.labels ?? [];
+  // The runner always reports labels, an empty list included; a missing list is a broken runner.
+  const { labels } = report;
   if (!Array.isArray(labels)) throw new Error(`Unexpected row labels for ${id}.${role}`);
   formatLabels(identity, '0'.repeat(64), results, labels);
   return { ...report, labels, trials: verifyProfileTrials(profile, report.trials) };
