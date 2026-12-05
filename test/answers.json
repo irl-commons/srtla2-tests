@@ -482,14 +482,20 @@
           "9000000001aebc974ed4c01f00010000000700004e200000000c0000002d0000000300098968"
         ]
       ],
-      "keepalive-idle-after": []
+      "keepalive-idle-after": [],
+      "keepalive-bare-padded-again": [
+        [
+          "a",
+          "9000000000000000000000000000000000000000000000000000000000000000"
+        ]
+      ]
     },
     "mutation": [
       "keepalive-extended",
       0,
       [
         "a",
-        "90000000018bcfe56800"
+        "9000000001aebc974ed4"
       ]
     ],
     "failure": "all bytes of keepalive-extended"
@@ -7528,18 +7534,33 @@
           0.01
         ]
       ],
-      "idle-after": []
+      "idle-after": [],
+      "gap": [],
+      "keepalive-2-again": [
+        [
+          "a",
+          "9000",
+          0.01
+        ]
+      ],
+      "keepalive-3-again": [
+        [
+          "a",
+          "9000a5",
+          0.01
+        ]
+      ]
     },
     "mutation": [
-      "keepalive-2",
+      "keepalive-10",
       0,
       [
         "a",
-        "9000000000000000000000000000000000000000000000000000000000000000",
+        "9000000001aebc974ed300000000000000000000000000000000000000000000",
         0.01
       ]
     ],
-    "failure": "32-byte answer to a 2-byte request"
+    "failure": "32-byte answer to a 10-byte request"
   },
   "rx-reg-burst": {
     "answers": {
@@ -9868,7 +9889,7 @@
       0,
       [
         "a",
-        "90000000000000000000",
+        "9000000001aebc974ed2",
         0.01
       ]
     ],

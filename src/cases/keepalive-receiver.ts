@@ -28,37 +28,77 @@ const KEEPALIVE_FORMS = [
   'keepalive-extended',
 ];
 
+interface EchoRequest {
+  form: string;
+  payload: Buffer;
+  stamp?: string;
+  replies: Packet[];
+}
+
 // KA-03: the answer starts with all bytes of the KEEPALIVE. Bytes after them are a matter of SEC-07. A quiet
-// window comes before the requests and another after them. Each form with a time stamp carries one of its own
-// (see answer-length-receiver.ts), and a KEEPALIVE that keeps it answers that request. If the receiver sent
-// KEEPALIVE in neither quiet window, a KEEPALIVE without the stamp of any request also counts as an answer to
-// the request whose window it came in. Otherwise a form without a time stamp is not judged.
+// window comes before the requests and another after them, and each form without a time stamp goes out twice.
+// - A KEEPALIVE that keeps the time stamp of a request answers it, wherever it arrives.
+// - If the receiver sent KEEPALIVE in neither quiet window, a KEEPALIVE without the stamp of any request, in
+//   the window of a request, also answers that request: for a stamped form only if no answer kept its stamp.
+//   A wrong answer of this kind fails only if it is confirmed: both times for a form without a time stamp,
+//   or a second stamped form with only such answers, all wrong. Otherwise it is taken as no answer.
+// - If the receiver sent KEEPALIVE on its own, a form without a time stamp is not judged.
 async function rxKeepaliveEcho(forms: readonly string[], s: Script, vectors: Vectors) {
   await registered(s, vectors);
   const before = await s.read('keepalive-idle', ATTRIBUTION_WINDOW);
   const base = s.wallMillis(-stampAge);
-  const sent: { form: string; payload: Buffer; stamp?: string; replies: Packet[] }[] = [];
+  const ask = async (step: string, form: string, payload: Buffer): Promise<EchoRequest> => {
+    s.send('a', payload);
+    const stamp = stampedForms.has(form) ? stampOf(payload) : undefined;
+    return { form, payload, stamp, replies: select(await s.read(step, REPLY), KEEPALIVE, 'a') };
+  };
+  const sent: EchoRequest[] = [];
   for (const [i, form] of forms.entries()) {
     const payload = Buffer.from(vectors[form]);
-    const stamped = stampedForms.has(form);
-    if (stamped) payload.writeBigUInt64BE(BigInt(requestStamp(base, i)), 2);
-    s.send('a', payload);
-    sent.push({ form, payload, stamp: stamped ? stampOf(payload) : undefined, replies: select(await s.read(form, REPLY), KEEPALIVE, 'a') });
+    if (stampedForms.has(form)) payload.writeBigUInt64BE(BigInt(requestStamp(base, i)), 2);
+    sent.push(await ask(form, form, payload));
   }
-  const after = await s.read('keepalive-idle-after', ATTRIBUTION_WINDOW);
-  const quiet = !select([...before, ...after], KEEPALIVE, 'a').length;
+  const again: EchoRequest[] = [];
+  for (const { form, payload } of sent.filter(({ stamp }) => stamp === undefined)) {
+    again.push(await ask(`${form}-again`, form, payload));
+  }
+  const after = select(await s.read('keepalive-idle-after', ATTRIBUTION_WINDOW), KEEPALIVE, 'a');
+  const quiet = !select(before, KEEPALIVE, 'a').length && !after.length;
   const stamps = new Set(sent.flatMap(({ stamp }) => (stamp ? [stamp] : [])));
+  const seen = [...sent, ...again].flatMap(({ replies }) => replies).concat(after);
+  const untagged = (replies: Packet[]) => (quiet ? replies.filter((p) => {
+    const kept = stampOf(p.data);
+    return kept === undefined || !stamps.has(kept);
+  }) : []);
+  const copies = (answers: Packet[], payload: Buffer) => answers.every((p) => p.data.subarray(0, payload.length).equals(payload));
+  // Stamped forms whose only answers lack every stamp and are wrong: each confirms the others.
+  const unconfirmed = (request: EchoRequest) => {
+    const answers = untagged(request.replies);
+    return answers.length > 0 && !copies(answers, request.payload);
+  };
+  const wrongUntagged = sent.filter((request) => request.stamp !== undefined &&
+    !seen.some((p) => stampOf(p.data) === request.stamp) && unconfirmed(request));
   let judged = 0;
-  for (const { form, payload, stamp, replies } of sent) {
+  for (const request of sent) {
+    const { form, payload, stamp } = request;
     if (!quiet && stamp === undefined) continue;
-    const answers = replies.filter((p) => {
-      const kept = stampOf(p.data);
-      return (stamp !== undefined && kept === stamp) || (quiet && (kept === undefined || !stamps.has(kept)));
-    });
+    let answers: Packet[];
+    let right: boolean;
+    let confirmed = true;
+    if (stamp !== undefined) {
+      const kept = seen.filter((p) => stampOf(p.data) === stamp);
+      answers = kept.length ? kept : untagged(request.replies);
+      right = copies(answers, payload);
+      if (!kept.length) confirmed = wrongUntagged.length > 1;
+    } else {
+      const twice = [request, again.find((other) => other.form === form)!].map(({ replies }) => untagged(replies));
+      answers = twice.flat();
+      right = twice.some((instance) => instance.length && copies(instance, payload));
+      confirmed = twice.every((instance) => instance.length && !copies(instance, payload));
+    }
     answers.forEach((p) => p.rules.add('KA-03'));
-    require(answers.length, 'an answer to compare with the KEEPALIVE', [], { setup: true });
-    require(answers.every((p) => p.data.subarray(0, payload.length).equals(payload)),
-      `all bytes of ${form} at the start of the answer`, packetShape(answers));
+    require(answers.length && (right || confirmed), 'an answer to compare with the KEEPALIVE', packetShape(answers), { setup: true });
+    require(right, `all bytes of ${form} at the start of the answer`, packetShape(answers));
     judged++;
   }
   if (!quiet) s.note(`The receiver sends KEEPALIVE on its own; ${judged} stamped forms judged`);
