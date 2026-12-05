@@ -292,6 +292,24 @@ async function rxRegistrationFloor(
   });
 }
 
+// TMO-05 speaks against removing the group for silence in the first 10 seconds as well. A REG2 for
+// the group before that time, answered with REG_NGP, shows the group already gone. Nothing had been
+// sent to the SRT endpoint, so its loss cannot explain the removal.
+async function rxGroupFloor({ age, rule }: { age: number; rule: string }, s: Script, vectors: Vectors) {
+  const [began, group] = await registerForTest(s, vectors, REG2);
+  await awaitTime(s, 'silence-since-registration', add(began, age));
+  await timingWitness(s, began, age);
+  const sent = s.transport.elapsed();
+  s.send('a', group);
+  const replies = select(await s.read('group-check', 1.2), null, 'a').filter((p) => p.receivedAt >= sent);
+  const known = replies.filter((p) => shortResponse(p.data, REG3));
+  const unknown = replies.filter((p) => shortResponse(p.data, REG_NGP));
+  for (const p of [...known, ...unknown]) p.rules.add(rule);
+  require(known.length + unknown.length > 0, 'a REG3 or REG_NGP for the group', packetShape(replies), { setup: true });
+  require(!(known.length && unknown.length), 'one kind of answer for the group', packetShape(replies), { setup: true });
+  require(!unknown.length, 'the group still known before the 10-second floor', packetShape(unknown));
+}
+
 async function rxLinkSibling(
   { form, rule, silent }: { form: string; rule: string; silent: boolean },
   s: Script,
@@ -475,6 +493,12 @@ export const cases: readonly Case[] = [
         s,
         vectors,
       ),
+  },
+  {
+    name: 'rx-group-reg2-10s',
+    role: 'receiver',
+    rules: ['TMO-05'],
+    play: (s, vectors) => rxGroupFloor({ age: AGE_2, rule: 'TMO-05' }, s, vectors),
   },
   {
     name: 'rx-sibling-keepalive-bare',

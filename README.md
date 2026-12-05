@@ -2,7 +2,7 @@
 
 This suite checks observable sender and receiver behavior against the frozen SRTLA2 v5.3 rules. It starts a fresh process for each trial, uses IPv4 loopback, and sends synthetic SRT and SRTLA2 datagrams.
 
-The current suite freeze is v5.3.1. [MISMATCHES.md](MISMATCHES.md) lists every verdict change since the first freeze.
+The current suite freeze is v5.3.2. [MISMATCHES.md](MISMATCHES.md) lists every verdict change since the first freeze.
 
 SRTLA was created by the [BELABOX project](https://github.com/BELABOX/srtla).
 
@@ -56,6 +56,7 @@ The verdict in `results.json` stays `inconclusive` for every labelled row. Rows 
 - TMO-01 and TMO-05 need a forwarding or link ACK witness to test membership after REG1 alone. A path observable only after REG2 makes the REG1-only case untestable. The TMO-05 cases cover the registration floor.
 - TMO-03 looks up the group after a 16-second observation with KEEPALIVE refreshes. This covers a ten-second expiry with a five-second cleanup interval. Longer cleanup intervals can escape that window. A return datagram padded with zero bytes counts as a return path there; DATA-06 judges the padding.
 - The TMO-01 sibling cases answer from the SRT endpoint after each sibling probe, so that a receiver that ends groups with a silent endpoint keeps its sibling link.
+- TMO-05 also asks about the group: a REG2 for it 9.6 seconds after registration, answered with REG_NGP, fails the rule.
 - REG-14 limits early moves. An unanswered REG1 that stays on its link for at least one second, while the other link shows traffic, passes, even if the program exits later.
 - REG-12 needs a replacement socket. The sender case closes the harness socket for 1.5 seconds after confirmed data flows, so the sender's datagrams draw ICMP port unreachable, as when a path drops for a moment. A sender that keeps its socket leaves the case inconclusive.
 - OPS-02 exercises IPv4 payload sizes.

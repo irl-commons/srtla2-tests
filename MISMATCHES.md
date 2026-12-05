@@ -28,7 +28,7 @@ The weekly run of `1e0413b` left 60 rows inconclusive. Its trial detail sorted t
 
 - **Rule:** "A sender MUST ignore a REG2 from the receiver unless bytes 2 to 129 are a Sender ID that it sent for its current attempt to create a group …"
 - **Frozen:** `tx-attempt-new-id-late` waited for a later REG1 with a different Sender ID and stayed inconclusive without one.
-- **Revised:** If every REG1 and REG2 keeps the first Sender ID, those of the startup read included, there is no earlier attempt that a REG2 could refer to, and the case is `not applicable`. Without any later REG1, the case stays inconclusive. The host timing check applies as in v5.3.1-03.
+- **Revised:** If every REG1, and every REG2 from the first REG1 on, keeps the first Sender ID, there is no earlier attempt that a REG2 could refer to, and the case is `not applicable`. Probes before the first REG1 belong to the same attempt and may carry other IDs. Without any later REG1, the case stays inconclusive. The host timing check applies as in v5.3.1-03.
 
 ### v5.3.1-05 · REG-14 · No move
 
@@ -80,3 +80,13 @@ The weekly run of `1e0413b` left 60 rows inconclusive. Its trial detail sorted t
 - **Reason:** The sibling cases kept both links active and let the SRT endpoint stay silent. A real SRT endpoint answers while data flows. A receiver whose receive from the endpoint times out may count the endpoint as lost and end the group, which the rules leave to the receiver ("Loss of the SRT endpoint"). The case then lost its working sibling and stayed inconclusive, although nothing in it concerned the link timers.
 - **Frozen:** The endpoint sent nothing during the sibling cases.
 - **Revised:** Once a sibling probe has been forwarded, the endpoint sends one SRT datagram back to the socket that forwarded it, after each sibling probe. The rest of the case is unchanged.
+
+## v5.3.2 · A group removed within 10 seconds
+
+### v5.3.2-01 · TMO-05 · REG_NGP before the 10-second floor
+
+- **Rule:** TMO-05: "A receiver SHOULD NOT remove a link for silence while … in the first 10 seconds after the link was registered." The draft adds: "The end of a group is also the end of its links, so rule TMO-05 speaks against removing a group for silence in that time too. A group can still end for another reason, such as the loss of the SRT endpoint."
+- **Reason:** In `rx-new-reg2-10s`, data sent 9.6 seconds after registration was neither forwarded nor acknowledged, and a REG2 for the group then got REG_NGP. That REG2 left almost 11 seconds after registration, when the rule no longer protects the group, so the case stayed inconclusive.
+- **Frozen:** No case asked about the group itself inside the 10 seconds.
+- **Revised:** The new case `rx-group-reg2-10s` registers a link with REG2, stays silent, and sends REG2 for the group 9.6 seconds after registration, before 9.8 seconds at the latest. REG_NGP to it fails TMO-05: the group was gone before the floor. Nothing had been sent to the SRT endpoint, so its loss cannot explain the removal. REG3 passes the case. No answer, or both answers, leaves it inconclusive.
+
