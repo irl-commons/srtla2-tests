@@ -116,6 +116,7 @@ The weekly run of `1e0413b` left 60 rows inconclusive. Its trial detail sorted t
 - **Rule:** "A receiver MUST limit, for each source IP address, how many REG1 and REG2 it handles in a given time, and drop the others without an answer." The numbers are up to the receiver.
 - **Frozen:** No rule.
 - **Revised:** The new observation `rx-reg-burst` sends REG2 for unknown groups from 64 ports of 127.0.0.40, 250 per second for 8 seconds, then one more after a 15-second pause. It records the answers per second, the second in which answers first fell short of the sends, whether the REG2 after the pause was answered, and any second in which the harness sent less than 90 % of the rate. The rate is the burst the suite sends, not a limit it requires. The case gives no verdict, since the rule names no number; the recorded counts let each row be decided later from the same data.
+- **Results:** Each receiver gets an inconclusive SEC-06 row in `results.json`, whose format is unchanged. Its entry in `labels.json` carries the label `measured` and the counts of each trial: REG2 sent and answered, the second in which drops started (or none), whether the REG2 after the pause was answered, and any slow second. Other observations still get no row.
 
 ### v5.4-04 · SEC-07 · No answer longer than its request
 

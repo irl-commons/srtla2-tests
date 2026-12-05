@@ -8,6 +8,7 @@ import { formatLabels, labelsFor, rowsFor, testsIdentity } from '../src/results.
 import type { RowLabel } from '../src/results.ts';
 import { vectors } from '../src/spec.ts';
 import { reactionTolerance, reactionVerdict, suite } from '../src/suite.ts';
+import { summary } from '../src/live.ts';
 
 const examples: Record<string, SelfCheck> = JSON.parse(
   readFileSync(new URL('answers.json', import.meta.url), 'utf8'),
@@ -246,4 +247,41 @@ test('a sender that opens with REG1 leaves the REG_NGP probe cases not exercised
     start: [opening], 'ngp-reaction': [['a', vectors.reg1.toString('hex'), 0.9]],
   }), vectors);
   assert.deepEqual(reaction.reaction, { kind: 'REG1', delay_seconds: 0.9 });
+});
+
+test('a measured observation gets an inconclusive row labelled measured, with each trial\'s counts', async () => {
+  const name = 'rx-reg-burst';
+  const outcome = await assess(fixture(name), new FixtureReplay(example(name)), vectors);
+  assert.equal(outcome.status, 'observation');
+  assert.equal(outcome.measurement?.sent, 2000);
+  const kept = summary(outcome);
+  const { rows, labels } = labelled(receiver, [{ case: name, rules: ['SEC-06'], observe: true, rounds: [kept, kept, kept] }]);
+  assert.deepEqual(rows.map(({ rule, verdict }) => [rule, verdict]), [['SEC-06', 'inconclusive']]);
+  assert.equal(labels.length, 1);
+  assert.equal(labels[0].label, 'measured');
+  assert.deepEqual(labels[0].measurements?.map((m) => [m.sent, m.answered, m.drops_from_second, m.answered_after_pause]),
+    Array.from({ length: 3 }, () => [2000, 100, 0, true]));
+  const written = JSON.parse(formatLabels(identity, 'f'.repeat(64), rows, labels));
+  assert.deepEqual(written.labels[0].measurements, labels[0].measurements);
+});
+
+test('other observations still get no row', () => {
+  const { rows } = labelled(receiver, [{ case: 'rx-unused-group-limit', rules: ['SEC-04'], observe: true,
+    rounds: three({ status: 'observation' }) as Outcome[] }]);
+  assert.deepEqual(rows, []);
+});
+
+test('measurements belong only to the measured label and must be whole counts', () => {
+  const row = { program: receiver.name, role: receiver.role, commit: receiver.commit, rule: 'SEC-06', verdict: 'inconclusive' as const, runs: 3, date };
+  const good = { sent: 2000, answered: 2000, drops_from_second: null, answered_after_pause: true, slow_seconds: [] };
+  const base = { program: receiver.name, role: receiver.role, rule: 'SEC-06' } as const;
+  assert.doesNotThrow(() => formatLabels(identity, 'f'.repeat(64), [row], [{ ...base, label: 'measured', measurements: [good] }]));
+  for (const bad of [
+    { ...base, label: 'measured' },
+    { ...base, label: 'not exercised', measurements: [good] },
+    { ...base, label: 'measured', measurements: [{ ...good, answered: -1 }] },
+    { ...base, label: 'measured', measurements: [{ ...good, extra: 1 }] },
+  ]) {
+    assert.throws(() => formatLabels(identity, 'f'.repeat(64), [row], [bad as RowLabel]), /row label/, JSON.stringify(bad));
+  }
 });

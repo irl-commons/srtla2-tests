@@ -68,9 +68,16 @@ export async function rxRegBurst(s: Script, _vectors: Vectors): Promise<BurstRec
     slowSeconds: perSecond.flatMap(({ sent }, second) => (sent < burst.perSecond * rateFloor ? [second] : [])),
   };
   s.note(`REG2 burst from one address: ${JSON.stringify(record)}`);
+  s.measurement = {
+    sent: record.sent,
+    answered: record.answered,
+    drops_from_second: record.dropsFrom,
+    answered_after_pause: record.answeredAfterPause,
+    slow_seconds: record.slowSeconds,
+  };
   return record;
 }
 
 export const cases: readonly Case[] = [
-  { name: 'rx-reg-burst', role: 'receiver', rules: ['SEC-06'], observe: true, play: async (s, vectors) => { await rxRegBurst(s, vectors); } },
+  { name: 'rx-reg-burst', role: 'receiver', rules: ['SEC-06'], observe: true, measured: true, play: async (s, vectors) => { await rxRegBurst(s, vectors); } },
 ];

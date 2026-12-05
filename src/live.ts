@@ -150,7 +150,7 @@ export function clip(text: string, limit = detailLimit): string {
 
 // What a trial keeps after the run. The reaction stays, because the FMT-03 pairs compare it.
 export function summary(
-  { status, detail, label, step, exit, reason, failedRule, maxEventLoopDelayNs, reaction }: Outcome,
+  { status, detail, label, step, exit, reason, failedRule, maxEventLoopDelayNs, reaction, measurement }: Outcome,
 ): Outcome {
   const explained = status !== 'passed' && status !== 'observation';
   return {
@@ -163,6 +163,7 @@ export function summary(
     failedRule,
     maxEventLoopDelayNs,
     ...(reaction ? { reaction } : {}),
+    ...(measurement ? { measurement } : {}),
   };
 }
 

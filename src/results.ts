@@ -2,7 +2,7 @@ import { writeFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import type { CaseRuns } from './live.ts';
 import { runs } from './live.ts';
-import type { Outcome } from './oracle.ts';
+import type { Measurement, Outcome } from './oracle.ts';
 import type { Profile } from './profile.ts';
 import { checkIdentity, idPattern, shaPattern } from './profile.ts';
 import { requirements, REQUIREMENTS_DIGEST, sha256 } from './spec.ts';
@@ -21,7 +21,7 @@ export interface ResultRow {
 }
 // Why an inconclusive row could not be decided, when the trials show it. The verdict stays
 // "inconclusive"; the label explains it and lives in labels.json beside results.json.
-export const rowLabels = ['not observable', 'not exercised', 'blocked'] as const;
+export const rowLabels = ['not observable', 'not exercised', 'blocked', 'measured'] as const;
 export type RowLabelKind = (typeof rowLabels)[number];
 export interface RowLabel {
   program: string;
@@ -32,6 +32,8 @@ export interface RowLabel {
   blocked_by?: string[];
   // For "not exercised": the earliest exit, in seconds after the trial started.
   exits_after_seconds?: number;
+  // For "measured": what each trial counted, for a rule that names no number to judge it by.
+  measurements?: Measurement[];
 }
 export interface TestsIdentity {
   repository: string;
@@ -96,6 +98,12 @@ export function labelsFor(
   for (const row of rows) {
     if (row.verdict !== 'inconclusive') continue;
     const base = { program: profile.name, role: profile.role, rule: row.rule };
+    const ruleCases = cases.filter((test) => test.rules.includes(row.rule));
+    if (ruleCases.length && ruleCases.every((test) => suite.find((item) => item.name === test.case)?.measured)) {
+      const measurements = ruleCases.flatMap((test) => test.rounds.flatMap((round) => (round.measurement ? [round.measurement] : [])));
+      labels.push({ ...base, label: 'measured', measurements });
+      continue;
+    }
     const judged = cases.filter((test) => test.rules.includes(row.rule) && caseVerdict(test, row.rule) !== undefined);
     if (!judged.length) {
       // Every case of the rule found its condition absent (see rowsFor).
@@ -137,7 +145,9 @@ export function rowsFor(
       if (!requirements.has(rule)) throw new Error(`Unknown rule ${rule}`);
       // A rule whose every applicable case found its condition absent keeps an inconclusive row.
       const listed = suite.find((item) => item.name === test.case);
-      if (!test.observe && (!listed || caseApplies(listed, profile)) && !byRule.has(rule)) byRule.set(rule, []);
+      if ((!test.observe || listed?.measured) && (!listed || caseApplies(listed, profile)) && !byRule.has(rule)) {
+        byRule.set(rule, []);
+      }
       const verdict = caseVerdict(test, rule);
       if (!verdict) continue;
       byRule.get(rule)!.push(verdict);
@@ -158,6 +168,19 @@ export function rowsFor(
   }));
 }
 
+const count = (value: unknown) => typeof value === 'number' && Number.isInteger(value) && value >= 0;
+function validMeasurement(value: unknown): value is Measurement {
+  if (!value || typeof value !== 'object') return false;
+  const m = value as Record<string, unknown>;
+  return Object.keys(m).sort().join() === 'answered,answered_after_pause,drops_from_second,sent,slow_seconds' &&
+    count(m.sent) && count(m.answered) && (m.drops_from_second === null || count(m.drops_from_second)) &&
+    typeof m.answered_after_pause === 'boolean' && Array.isArray(m.slow_seconds) && m.slow_seconds.every(count);
+}
+const copyMeasurement = (m: Measurement): Measurement => ({
+  sent: m.sent, answered: m.answered, drops_from_second: m.drops_from_second,
+  answered_after_pause: m.answered_after_pause, slow_seconds: [...m.slow_seconds],
+});
+
 const labelKey = (label: RowLabel) => [label.program, label.role, label.rule].join('\0');
 
 // Labels name inconclusive rows of the results they sit beside, once each, and nothing else.
@@ -168,7 +191,7 @@ export function formatLabels(
   const verdicts = new Map(rows.map((row) => [key(row), row.verdict]));
   const seen = new Set<string>();
   const sorted = labels.map((entry) => {
-    const { program, role, rule, label, blocked_by: blocked, exits_after_seconds: exits } = entry;
+    const { program, role, rule, label, blocked_by: blocked, exits_after_seconds: exits, measurements } = entry;
     const failed = (other: string) => verdicts.get([program, role, other].join('\0')) === 'fail';
     if (
       verdicts.get(labelKey(entry)) !== 'inconclusive' || seen.has(labelKey(entry)) ||
@@ -178,13 +201,16 @@ export function formatLabels(
         !Array.isArray(blocked) || !blocked.length || blocked.some((other) => !failed(other)) ||
         blocked.some((other, index) => index > 0 && other <= blocked[index - 1])
       )) ||
-      (exits !== undefined && (label !== 'not exercised' || typeof exits !== 'number' || !Number.isFinite(exits) || exits < 0))
+      (exits !== undefined && (label !== 'not exercised' || typeof exits !== 'number' || !Number.isFinite(exits) || exits < 0)) ||
+      (measurements !== undefined) !== (label === 'measured') ||
+      (measurements !== undefined && (!Array.isArray(measurements) || !measurements.every(validMeasurement)))
     ) throw new Error('Invalid or duplicate row label');
     seen.add(labelKey(entry));
     return {
       program, role, rule, label,
       ...(blocked ? { blocked_by: [...blocked] } : {}),
       ...(exits !== undefined ? { exits_after_seconds: exits } : {}),
+      ...(measurements ? { measurements: measurements.map(copyMeasurement) } : {}),
     };
   }).sort((a, b) => (labelKey(a) < labelKey(b) ? -1 : labelKey(a) > labelKey(b) ? 1 : 0));
   const tests = testsIdentity(identity.repository, identity.commit);

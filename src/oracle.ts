@@ -20,6 +20,9 @@ export interface Case {
   readonly observe?: boolean;
   readonly external?: boolean;
   readonly control?: Case['play'];
+  // An observation whose rule still gets a row: inconclusive, labelled "measured", with the counts the
+  // case recorded, for a rule that names no number to judge them against.
+  readonly measured?: boolean;
   // Rules whose failure leaves this case without the packet it judges.
   readonly needs?: readonly string[];
   // The trial labels that name that packet as missing. Only these make a row blocked.
@@ -122,6 +125,7 @@ export class Script {
   // A verdict that rests only on traffic before this time survives a later program exit.
   settledAt?: number;
   reaction?: Reaction;
+  measurement?: Measurement;
 
   constructor(transport: Transport, control?: Outcome) {
     this.transport = transport;
@@ -196,10 +200,22 @@ export interface Reaction {
   delay_seconds?: number;
 }
 
+// What a measured observation counted in one trial (see Case.measured).
+export interface Measurement {
+  sent: number;
+  answered: number;
+  // Seconds from the first send to the first second whose answers fell short of its sends.
+  drops_from_second: number | null;
+  answered_after_pause: boolean;
+  // Seconds of the burst in which the harness sent too slowly for the counts to compare.
+  slow_seconds: number[];
+}
+
 export interface Outcome {
   status: Status;
   detail: string;
   reaction?: Reaction;
+  measurement?: Measurement;
   // The expectation that decided the trial, as written in the case.
   label?: string;
   // The last read window of the trial.
@@ -297,6 +313,7 @@ export async function assess(
     ...(exit ? { exit } : {}),
     ...(reason ? { reason } : {}),
     ...(status === 'passed' && script.reaction ? { reaction: script.reaction } : {}),
+    ...(test.measured && script.measurement ? { measurement: script.measurement } : {}),
     trace: script.receipt(),
     ...(control ? { control } : {}),
     ...(failedRule ? { failedRule } : {}),
