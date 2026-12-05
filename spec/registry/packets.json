@@ -10,9 +10,9 @@
     "If that number is listed in packets, the datagram is an SRTLA2 packet.",
     "Otherwise the datagram is an SRT control packet."
   ],
-  "padding": "A padded form is filled with zero bytes up to padded_length. Only a receiver pads REG3, REG_ERR and REG_NGP.",
+  "padding": "A padded form is filled with zero bytes up to padded_length. Only a receiver pads REG3, REG_ERR and REG_NGP, and an answer should not be longer than the packet it answers (SEC-07). Some receivers pad the answer to a KEEPALIVE of 2 or 10 bytes; a sender treats it like the one without padding (FMT-03).",
   "packets": [
-    {"type": "0x9000", "name": "KEEPALIVE", "direction": "both", "forms": [
+    {"type": "0x9000", "name": "KEEPALIVE", "direction": "both", "min_length": 2, "payload": "Any bytes after Type, also none, with no fixed format. A receiver sends the KEEPALIVE back as it is (KA-03, SEC-07). The forms are those in use.", "forms": [
       {"form": "bare", "length": 2, "padded_length": 32, "fields": [
         {"name": "Type", "offset": 0, "length": 2, "value": "0x9000"}]},
       {"form": "timestamp", "length": 10, "padded_length": 32, "fields": [

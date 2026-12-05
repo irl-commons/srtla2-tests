@@ -1,6 +1,7 @@
 import type { Case, Outcome, Status } from './oracle.ts';
 import type { Profile } from './profile.ts';
 import { cases as acknowledgmentsReceiver } from './cases/acknowledgments-receiver.ts';
+import { cases as answerLengthReceiver } from './cases/answer-length-receiver.ts';
 import { cases as acknowledgmentsSender } from './cases/acknowledgments-sender.ts';
 import { cases as errorsReceiver } from './cases/errors-receiver.ts';
 import { cases as errorsSender } from './cases/errors-sender.ts';
@@ -15,6 +16,8 @@ import { cases as keepaliveSender } from './cases/keepalive-sender.ts';
 import { cases as limitsReceiver } from './cases/limits-receiver.ts';
 import { cases as limitsSender } from './cases/limits-sender.ts';
 import { cases as payload } from './cases/payload.ts';
+import { cases as probingSender } from './cases/probing-sender.ts';
+import { cases as rateLimitReceiver } from './cases/rate-limit-receiver.ts';
 import { cases as registrationReceiver } from './cases/registration-receiver.ts';
 import { cases as registrationSender } from './cases/registration-sender.ts';
 import { cases as timeoutsReceiver } from './cases/timeouts-receiver.ts';
@@ -22,6 +25,7 @@ import { cases as timeoutsReceiver } from './cases/timeouts-receiver.ts';
 export const suite: readonly Case[] = [
   ...acknowledgmentsReceiver,
   ...acknowledgmentsSender,
+  ...answerLengthReceiver,
   ...errorsReceiver,
   ...errorsSender,
   ...extensionsReceiver,
@@ -35,6 +39,8 @@ export const suite: readonly Case[] = [
   ...limitsReceiver,
   ...limitsSender,
   ...payload,
+  ...probingSender,
+  ...rateLimitReceiver,
   ...registrationReceiver,
   ...registrationSender,
   ...timeoutsReceiver,

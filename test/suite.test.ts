@@ -15,7 +15,7 @@ test('coverage and fixture identity', () => {
   const names = suite.map((test) => test.name);
   assert.equal(new Set(names).size, names.length);
   assert.deepEqual(new Set(Object.keys(examples)), new Set(names));
-  assert.equal(requirements.size, 68);
+  assert.equal(requirements.size, 71);
   assert.deepEqual(
     new Set([...suite.flatMap((test) => test.rules), ...Object.keys(unobservable)]),
     new Set(requirements.keys()),

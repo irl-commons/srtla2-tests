@@ -229,7 +229,7 @@
   "for": "receiver",
   "section": "Keepalive",
   "outside_test": true,
-  "text": "A receiver MUST answer a KEEPALIVE of 2, 10, 32 or 38 bytes that arrives on a registered link, on that link."
+  "text": "A receiver MUST answer each KEEPALIVE that arrives on a registered link, on that link."
  },
  {
   "id": "KA-03",
@@ -237,7 +237,7 @@
   "for": "receiver",
   "section": "Keepalive",
   "outside_test": true,
-  "text": "The answer to a KEEPALIVE of 10, 32 or 38 bytes SHOULD start with the same first 10 bytes."
+  "text": "The answer to a KEEPALIVE SHOULD start with all bytes of that KEEPALIVE."
  },
  {
   "id": "KA-04",
@@ -245,7 +245,7 @@
   "for": "sender",
   "section": "Keepalive",
   "outside_test": true,
-  "text": "A sender MUST recognize a KEEPALIVE of 2, 10, 32 or 38 bytes as a KEEPALIVE."
+  "text": "A sender MUST recognize a KEEPALIVE of any length as a KEEPALIVE."
  },
  {
   "id": "KA-05",
@@ -261,7 +261,7 @@
   "for": "sender",
   "section": "Keepalive",
   "outside_test": true,
-  "text": "A sender SHOULD take a KEEPALIVE of 2, 10, 32 or 38 bytes that the receiver sends on a registered link as a sign that the link works."
+  "text": "A sender SHOULD take a KEEPALIVE that the receiver sends on a registered link as a sign that the link works."
  },
  {
   "id": "OPS-02",
@@ -416,6 +416,14 @@
   "text": "A sender whose links are all dead SHOULD send REG2 with its group ID before it sends REG1."
  },
  {
+  "id": "REG-19",
+  "level": "MUST NOT",
+  "for": "sender",
+  "section": "Probing",
+  "outside_test": true,
+  "text": "A sender MUST NOT send REG1 on a link unless REG_NGP has come back on that link in answer to a REG2 of the sender."
+ },
+ {
   "id": "SEC-01",
   "level": "MUST NOT",
   "for": "both",
@@ -456,12 +464,28 @@
   "text": "A receiver MUST limit the number of links in a group."
  },
  {
+  "id": "SEC-06",
+  "level": "MUST",
+  "for": "receiver",
+  "section": "Amplification",
+  "outside_test": true,
+  "text": "A receiver MUST limit, for each source IP address, how many REG1 and REG2 it handles in a given time, and drop the others without an answer."
+ },
+ {
+  "id": "SEC-07",
+  "level": "SHOULD NOT",
+  "for": "receiver",
+  "section": "Amplification",
+  "outside_test": true,
+  "text": "A receiver SHOULD NOT send an answer that is longer than the packet it answers."
+ },
+ {
   "id": "TMO-01",
   "level": "MUST NOT",
   "for": "receiver",
   "section": "Timers and limits",
   "outside_test": true,
-  "text": "A receiver MUST NOT remove a link for silence while an SRT datagram of 16 bytes or more, or a KEEPALIVE of 2, 10, 32 or 38 bytes, arrived on it less than 4 seconds ago, or in the first 4 seconds after the link was registered."
+  "text": "A receiver MUST NOT remove a link for silence while an SRT datagram of 16 bytes or more, or a KEEPALIVE, arrived on it less than 4 seconds ago, or in the first 4 seconds after the link was registered."
  },
  {
   "id": "TMO-03",
@@ -485,7 +509,7 @@
   "for": "receiver",
   "section": "Timers and limits",
   "outside_test": true,
-  "text": "A receiver SHOULD NOT remove a link for silence while an SRT datagram of 16 bytes or more, or a KEEPALIVE of 2, 10, 32 or 38 bytes, arrived on it less than 10 seconds ago, or in the first 10 seconds after the link was registered."
+  "text": "A receiver SHOULD NOT remove a link for silence while an SRT datagram of 16 bytes or more, or a KEEPALIVE, arrived on it less than 10 seconds ago, or in the first 10 seconds after the link was registered."
  },
  {
   "id": "TMO-06",
