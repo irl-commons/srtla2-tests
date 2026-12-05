@@ -178,7 +178,7 @@ export const cases: readonly Case[] = [
     rules: ['FMT-06'],
     play: (s, vectors) => ackFormat({ rule: 'FMT-06' }, s, vectors),
   },
-  { name: 'rx-keepalive-clock', role: 'receiver', rules: ['FMT-07'], play: rxKeepaliveClock },
+  { name: 'rx-keepalive-clock', role: 'receiver', rules: ['FMT-07'], needs: ['KA-02'], play: rxKeepaliveClock },
   {
     name: 'rx-reg1-length-2',
     role: 'receiver',

@@ -99,7 +99,7 @@ async function rxKaAttribution(form: string, stamped: boolean, s: Script, vector
 }
 
 export const cases: readonly Case[] = [
-  { name: 'rx-keepalive-echo', role: 'receiver', rules: ['KA-03'], play: rxKeepaliveEcho },
+  { name: 'rx-keepalive-echo', role: 'receiver', rules: ['KA-03'], needs: ['KA-02'], play: rxKeepaliveEcho },
   {
     name: 'rx-keepalive-suffix',
     role: 'receiver',

@@ -45,7 +45,7 @@ The weekly artifact also includes `labels.json` and its checksum. It names the d
 
 - `not observable`: every case of the row that did not pass is `not testable`. Everything that packets can show passed.
 - `not exercised`: the condition never arose. The program exited, did not take the stimulus in the no-stimulus control, or every case was `not applicable`. When a program exited, `exits_after_seconds` gives the earliest exit on the trial clock.
-- `blocked`: each open case lacks the packet it judges, and that packet depends on a rule the program failed. `blocked_by` names those rules. For example, a receiver that sends no ACK after ten packets (ACK-02) gives no ACK to check against ACK-01, ACK-05, ACK-06, ACK-07, FMT-05 and FMT-06.
+- `blocked`: each open case lacks the packet it judges, and that packet depends on a rule the program failed. `blocked_by` names those rules. For example, a receiver that sends no ACK after ten packets (ACK-02) gives no ACK to check against ACK-01, ACK-05, ACK-06, ACK-07, FMT-05 and FMT-06. Likewise, a receiver that leaves KEEPALIVE unanswered (KA-02) gives no answer to check against KA-03 and FMT-07.
 
 The verdict in `results.json` stays `inconclusive` for every labelled row. Rows without a label are inconclusive for a reason the trials do not settle. A weekly run started with `reuse_run_id` carries the labels of reused rows from the earlier artifact.
 

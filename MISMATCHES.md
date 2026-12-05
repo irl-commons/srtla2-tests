@@ -16,7 +16,7 @@ The weekly run of `1e0413b` left 60 rows inconclusive. Its trial detail sorted t
 
 - **Reason:** "Inconclusive" covered rows that cannot be decided from packets at all, rows that wait on a failed prerequisite, and rows whose condition never arose.
 - **Frozen:** One verdict per row: pass, fail or inconclusive.
-- **Revised:** `results.json` is unchanged. A new `labels.json` labels each inconclusive row whose trials show why it is undecided: `not observable`, `not exercised` (with `exits_after_seconds` when the program exited) or `blocked` (with `blocked_by`). The receiver ACK and ACK-format cases name ACK-02 as the rule they need.
+- **Revised:** `results.json` is unchanged. A new `labels.json` labels each inconclusive row whose trials show why it is undecided: `not observable`, `not exercised` (with `exits_after_seconds` when the program exited) or `blocked` (with `blocked_by`). The receiver ACK and ACK-format cases name ACK-02 as the rule they need. The KEEPALIVE echo and clock cases (KA-03, FMT-07) name KA-02.
 
 ### v5.3.1-03 · ERR-03 · No repeat
 

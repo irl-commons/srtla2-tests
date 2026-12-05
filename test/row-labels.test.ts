@@ -102,6 +102,14 @@ test('a case without the packet a failed rule should have sent is blocked by tha
     runsOf('rx-ack-repeats', ['ACK-01'], missing),
   ]);
   assert.deepEqual(passing.labels, []);
+  const keepalive = labelled(receiver, [
+    runsOf('rx-ka-keepalive-timestamp', ['KA-02'], three({ status: 'failed' })),
+    runsOf('rx-keepalive-echo', ['KA-03'], missing),
+    runsOf('rx-keepalive-clock', ['FMT-07'], missing),
+  ]);
+  assert.deepEqual(keepalive.labels.map(({ rule, label, blocked_by }) => [rule, label, blocked_by]), [
+    ['KA-03', 'blocked', ['KA-02']], ['FMT-07', 'blocked', ['KA-02']],
+  ]);
 });
 
 test('a rule whose cases do not apply to the profile has no row', () => {
