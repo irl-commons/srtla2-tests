@@ -65,6 +65,11 @@ test('a program that names a Windows or macOS runner gets its own shard after th
     assert.ok(workflow.includes(`shard_${shard}: \${{ matrix.shard == ${shard} && steps.result.outputs.payload || '' }}`));
     assert.ok(workflow.includes(`SHARD_${shard}: \${{ needs.${job}.outputs.shard_${shard} }}`));
   }
+  // Only a failed Windows or macOS job may leave the run green.
+  const jobText = (name: string) => workflow.slice(workflow.indexOf(`\n  ${name}:\n`)).split(/\n  [\w-]+:\n/)[1];
+  assert.ok(jobText('native').includes('\n    continue-on-error: true\n'));
+  assert.ok(!jobText('conformance').includes('\n    continue-on-error:'));
+  assert.ok(!jobText('results').includes('continue-on-error:'));
 });
 
 test('a recipe may name only a hosted Windows or macOS runner, and no image with it', async () => {

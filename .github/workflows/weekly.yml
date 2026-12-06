@@ -166,6 +166,8 @@ jobs:
     name: Conformance shard ${{ matrix.shard }} (${{ matrix.runner }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 150
+    # A failed job here leaves its program without a result. It does not fail the run.
+    continue-on-error: true
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.native_matrix) }}
@@ -193,6 +195,8 @@ jobs:
       - name: Check the loopback paths
         run: node scripts/namespace-probe.ts
       - name: Build and test the pinned program
+        # Shorter than the job's limit, so a run that hangs ends as a failed step.
+        timeout-minutes: 140
         env:
           SHARD_PROGRAMS: ${{ toJSON(matrix.programs) }}
           CONFORMANCE_RECEIPTS: ${{ runner.temp }}/conformance-receipts
