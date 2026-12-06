@@ -3,7 +3,8 @@ source "$RECIPES/common.sh"
 gcc --version
 # The flags of the project's Makefile on Windows. -static keeps the MinGW runtime out of the
 # search path of the fresh environment the trials start the program in.
-flags=(-O2 -g0 -Wall "-DVERSION=\"${SOURCE_COMMIT:0:12}\"" -D_WIN32 -static)
+# The linker writes the build time into the file unless told not to.
+flags=(-O2 -g0 -Wall "-DVERSION=\"${SOURCE_COMMIT:0:12}\"" -D_WIN32 -static -Wl,--no-insert-timestamp)
 gcc "${flags[@]}" -o srtla_send.exe srtla_send.c common.c -lws2_32
 # srtla_rec.c calls time() without including time.h. GCC 14 and later refuse the implicit
 # declaration, so the header comes from the command line.
