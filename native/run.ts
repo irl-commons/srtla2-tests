@@ -162,16 +162,17 @@ async function trial(
     '--receipts', join(out, `receipts-${role}`),
     ...(full ? ['--repository', repository!, '--stdout'] : cases.flatMap((name) => ['--case', name])),
   ];
+  // A full run prints its report on standard output. A run of named cases prints nothing there.
+  const reportPath = join(out, `${role}.report.json`);
+  const sink = full ? createWriteStream(reportPath) : null;
   const child = spawn(process.execPath, args, {
     cwd: REPO,
     env: { ...process.env, CONFORMANCE_NETWORK: 'host' },
-    stdio: ['ignore', 'pipe', 'inherit'],
+    stdio: ['ignore', sink ? 'pipe' : 'inherit', 'inherit'],
   });
-  const reportPath = join(out, `${role}.report.json`);
-  const sink = createWriteStream(reportPath);
-  child.stdout.pipe(sink);
+  if (sink) child.stdout!.pipe(sink);
   const [code] = await once(child, 'close');
-  if (!sink.writableFinished) await once(sink, 'finish');
+  if (sink && !sink.writableFinished) await once(sink, 'finish');
   if (code !== 0) throw new Error(`The ${role} trials of ${program.name} ended with exit code ${code}`);
   if (full) console.log(summarize(JSON.parse(readFileSync(reportPath, 'utf8'))));
 }

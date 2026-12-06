@@ -20,7 +20,7 @@ concurrency:
 
 env:
   # While this branch is in work, a push runs these cases only. Empty runs the full suite.
-  PUSH_CASES: tx-reg1-length tx-complete-group-id tx-keepalive-timestamp tx-path-selection tx-with-ack rx-reg1-length-257 rx-keepalive-echo
+  PUSH_CASES: ''
 
 jobs:
   trial:
