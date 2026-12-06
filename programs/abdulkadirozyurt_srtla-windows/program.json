@@ -11,6 +11,10 @@
   "toolchain": {
     "native": "MinGW-w64 gcc of the runner image"
   },
+  "toolchain_version": [
+    "gcc",
+    "--version"
+  ],
   "patches": [],
   "source_locks": {},
   "profiles": {

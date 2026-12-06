@@ -1,6 +1,6 @@
 # Programs that need Windows or macOS
 
-The recipes in `programs/` build and run in a Linux container. A program that only exists for Windows or macOS cannot run there. The recipes in this directory build such a program on a GitHub-hosted Windows or macOS runner and run its trials on that runner.
+Most recipes in this directory build and run in a Linux container. A program that only exists for Windows or macOS cannot run there. Its recipe names a GitHub-hosted `runner` in place of an `image_target`, and the weekly workflow builds and runs the program on that runner.
 
 | Program | Roles | Runner | What runs |
 | --- | --- | --- | --- |
@@ -10,37 +10,48 @@ The recipes in `programs/` build and run in a Linux container. A program that on
 ## How these runs differ
 
 - There is no network namespace and no container. The runner starts the trials with `CONFORMANCE_NETWORK=host` and uses the loopback of the virtual machine, which GitHub creates for the job and discards afterwards.
-- The program runs as the same user as the test runner. The Linux workflow gives it a separate user, read-only mounts and no network.
+- The program runs as the same user as the test runner, with network access. The Linux shards give it a separate user, read-only mounts and no network. A program here could change its own result. It cannot change the rows of another program, because each such program has a job of its own and the final job takes from a job only the rows of that job's program.
+- The compiler comes with the runner image and is not pinned. `receipt.json` in the build output names the image and the compiler version. A new image can change a result or break the build without a change in this repository.
+- When such a program has no result, the weekly run still succeeds. The program is listed under `not_run` in `reuse.json` and in the run summary, and its rows are missing from `results.json`. A missing result in a Linux shard fails the run.
+- The two roles of a program share the loopback of the runner, so they run one after the other. Allow about 80 minutes for a program with both roles.
 - macOS answers only `127.0.0.1` on its loopback interface. `scripts/host-loopback.sh` adds the other addresses the suite binds. Windows needs no change.
 - The runner finds a receiver's UDP port with `netstat`, where Linux reads `/proc/net/udp`.
-- The macOS runner stalls the test runner now and then. The suite discards an attempt with such a stall and runs it again, as it does in the Linux workflow. It happens more often here, and not at all in the Windows runs so far.
-- The results are not part of the weekly artifact. Each job uploads its report and its packet receipts as `native-<program>-<role>-<attempt>`.
+- The macOS runner stalls the test runner now and then. The suite discards an attempt with such a stall and runs it again, as it does in the Linux shards. It happens more often here, and not at all in the Windows runs so far.
 
-Treat a result from here as a result for the program on that runner image. It does not replace a row from the Linux workflow.
+The weekly artifact has `runners.json` next to `results.json`. It names every program in the results that ran this way, with its runner. Treat a row of such a program as a result for the program on that runner image.
 
 ## Run the trials
 
-Start the `Native trials` workflow by hand. Leave `cases` empty for the full suite, or name cases for a short trial. On a Windows or macOS machine of your own, with Node from `.node-version`, bash and the compiler the recipe names:
+On a Windows or macOS machine of your own, with Node from `.node-version`, bash and the compiler the recipe names:
 
 ```sh
 export CONFORMANCE_NETWORK=host
 scripts/host-loopback.sh   # macOS only
 node scripts/namespace-probe.ts
-node native/run.ts build abdulkadirozyurt_srtla-windows --out "$TMPDIR/native"
-node native/run.ts trial abdulkadirozyurt_srtla-windows sender --out "$TMPDIR/native" \
+node programs/native.ts build abdulkadirozyurt_srtla-windows --out "$TMPDIR/build"
+node programs/native.ts trial abdulkadirozyurt_srtla-windows sender --out "$TMPDIR/build" \
   --repository https://github.com/OWNER/REPOSITORY
 ```
 
-Use a machine that runs nothing else. The build runs the program's build with network access, and the trials run the program without a sandbox.
+Add `--case NAME` to `trial` for a short run of named cases. Use a machine that runs nothing else. The build runs the program's build with network access, and the trials run the program without a sandbox.
+
+The weekly workflow runs both roles and writes the result shard that the final job merges:
+
+```sh
+GITHUB_REPOSITORY=OWNER/REPOSITORY node scripts/ci-run-native.ts \
+  "$TMPDIR/build" "$TMPDIR/results" abdulkadirozyurt_srtla-windows
+```
+
+Without such a machine, start the weekly workflow by hand in your fork. With `reuse_run_id` it runs only the programs whose inputs changed.
 
 ## Add a program
 
-Create `native/<name>/` with the same files as a recipe in `programs/`: `program.json`, `build.sh` and one start profile per role. The program ID, roles and commit must match `spec/program-ids.txt`.
+Follow [Add a program](README.md#add-a-program), with these differences:
 
-1. In `program.json`, name the `runner` label the recipe is written for in place of `image_target`.
-2. `build.sh` runs in the checked-out source with the runner's own bash. It gets `RECIPE` (its directory), `WORK` (a scratch directory), `OUT` (the artifact directory), `SOURCE_COMMIT` and `JOBS`. Source `"$RECIPES/common.sh"` and use `install_binary <file> <path under OUT>`.
-3. The start profiles use the placeholders of `programs/launch.ts`. The first `argv` entry must be `{artifact_dir}/` followed by the declared artifact.
-4. Add the program, role and runner to the matrix in `.github/workflows/native.yml`.
+1. In `program.json`, name the `runner` in place of `image_target`. Only a GitHub-hosted Windows or macOS label is accepted, such as `windows-2025` or `macos-26`. Set `toolchain_version` to the command that prints the compiler's version, as an array.
+2. `build.sh` runs in the checked-out source with the runner's own bash. It gets `RECIPE` (its directory), `WORK` (a scratch directory), `OUT` (the artifact directory), `SOURCE_COMMIT` and `JOBS`. Source `"$RECIPES/native.sh"` and use `install_binary <file> <path under OUT>`.
+3. In each start profile, the first `argv` entry must be `{artifact_dir}/` followed by the declared artifact.
+4. The weekly planner gives the program a shard of its own after the Linux shards. `.github/workflows/weekly.yml` names the shards 6 to 9 for these programs. For one more, add a `shard_N` line to the `native` job and a `SHARD_N` line to the `results` job. `node --test` fails until both are there.
 
 ## The Moblin recipe
 

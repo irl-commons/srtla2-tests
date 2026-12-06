@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -42,12 +42,51 @@ test('build planning keeps both roles together and rejects a different source pi
 
 test('the weekly plan gives the GStreamer build a dedicated shard', async () => {
   const root = fileURLToPath(new URL('../programs/', import.meta.url));
-  const shards = await plan(root);
+  const shards = (await plan(root)).filter((shard) => !shard.runner);
   assert.equal(shards.length, 5);
   assert.deepEqual(shards[4], { shard: 5, programs: ['ARV-Live_gst-plugin-srtla'], image: 'gst' });
   const programs = shards.flatMap((shard) => shard.programs).sort();
   assert.deepEqual(programs, (await plan(root, 1))[0].programs.toSorted());
   assert.ok(programs.includes('rainmanjam_polyemesis'));
+});
+
+test('a program that names a Windows or macOS runner gets its own shard after the Linux shards', async () => {
+  const root = fileURLToPath(new URL('../programs/', import.meta.url));
+  const shards = await plan(root);
+  assert.deepEqual(shards.filter((shard) => shard.runner), [
+    { shard: 6, programs: ['abdulkadirozyurt_srtla-windows'], runner: 'windows-2025' },
+    { shard: 7, programs: ['eerimoq_moblin'], runner: 'macos-26' },
+  ]);
+  assert.deepEqual(shards.map(({ shard }) => shard), shards.map((_, index) => index + 1));
+  // The weekly workflow names an output and a merge input for every shard of the plan.
+  const workflow = await readFile(new URL('../.github/workflows/weekly.yml', import.meta.url), 'utf8');
+  for (const { shard, runner } of shards) {
+    const job = runner ? 'native' : 'conformance';
+    assert.ok(workflow.includes(`shard_${shard}: \${{ matrix.shard == ${shard} && steps.result.outputs.payload || '' }}`));
+    assert.ok(workflow.includes(`SHARD_${shard}: \${{ needs.${job}.outputs.shard_${shard} }}`));
+  }
+});
+
+test('a recipe may name only a hosted Windows or macOS runner, and no image with it', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'srtla-runner-'));
+  const id = 'eerimoq_moblin';
+  const recipe = { commit: '88799ee3549e1ee5b0c5421c31c55718bfb5d06d', profiles: { receiver: {} } };
+  const write = (extra: object) => writeFile(join(root, id, 'program.json'), JSON.stringify({ ...recipe, ...extra }));
+  try {
+    await mkdir(join(root, id));
+    for (const runner of ['macos-26', 'macos-15-intel', 'windows-2025', 'windows-11-arm']) {
+      await write({ runner });
+      assert.deepEqual(await plan(root), [{ shard: 1, programs: [id], runner }]);
+    }
+    for (const runner of ['ubuntu-24.04', 'self-hosted', 'macos-latest', 'windows-2025 ', '', 26, ['macos-26']]) {
+      await write({ runner });
+      await assert.rejects(plan(root), /Invalid runner/);
+    }
+    await write({ runner: 'macos-26', image_target: 'base' });
+    await assert.rejects(plan(root), /Invalid runner/);
+  } finally {
+    await rm(root, { force: true, recursive: true });
+  }
 });
 
 test('each concurrent profile gets its own CPU set and no CPU quota', () => {

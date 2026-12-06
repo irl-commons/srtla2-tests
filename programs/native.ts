@@ -1,14 +1,15 @@
 #!/usr/bin/env node
-// Builds a pinned program on this machine and runs its trials here, for programs that need
-// Windows or macOS and cannot run in the Linux container of programs/. See native/README.md.
-import { execFileSync, spawn } from 'node:child_process';
+// Builds a pinned program on this machine and runs its trials here, for a recipe that names a
+// Windows or macOS `runner` and cannot run in the Linux container. See programs/native.md.
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { once } from 'node:events';
 import { join, resolve } from 'node:path';
-import { parseArgs } from 'node:util';
-import { idPattern } from '../src/profile.ts';
+import { parseArgs, promisify } from 'node:util';
+import { idPattern, runnerPattern } from '../src/profile.ts';
 import type { Results } from '../src/results.ts';
+import { checkCurrentWorkflow } from './check-workflow.ts';
 
 const ROOT = import.meta.dirname;
 const REPO = resolve(ROOT, '..');
@@ -22,6 +23,8 @@ export type NativeProgram = {
   // The GitHub-hosted runner label the recipe is written for.
   runner: string;
   toolchain: Record<string, string>;
+  // The command that prints the compiler's version. Its first line goes into the build receipt.
+  toolchain_version?: string[];
   source_locks: Record<string, string>;
   patches: { file: string }[];
   profiles: Record<string, { profile: string; artifact: string }>;
@@ -37,6 +40,9 @@ export function loadProgram(id: string): NativeProgram {
   if (!idPattern.test(id)) throw new Error('Invalid program ID');
   const program: NativeProgram = JSON.parse(readFileSync(join(ROOT, id, 'program.json'), 'utf8'));
   if (program.name !== id) throw new Error(`Program name differs from its directory: ${id}`);
+  if (typeof program.runner !== 'string' || !runnerPattern.test(program.runner)) {
+    throw new Error(`${id} names no Windows or macOS runner. Build it with programs/build.ts`);
+  }
   return program;
 }
 
@@ -65,7 +71,13 @@ export function localProfile(program: NativeProgram, role: string, start: StartP
   };
 }
 
+// One printable line of at most 200 characters, for text that a tool on the runner printed.
+export function oneLine(text: string): string {
+  return (text.split(/\r?\n/).find((line) => line.trim()) ?? '').replace(/[^\x20-\x7e]/g, '?').trim().slice(0, 200);
+}
+
 function build(program: NativeProgram, out: string, jobs: number): void {
+  checkCurrentWorkflow();
   const recipe = join(ROOT, program.name);
   const work = join(out, 'work');
   const artifacts = join(out, 'artifacts');
@@ -106,11 +118,15 @@ function build(program: NativeProgram, out: string, jobs: number): void {
     execFileSync('git', ['apply', posix(join(recipe, file))], { cwd: source, stdio: 'inherit' });
   }
   bash('bash "$RECIPE/build.sh"', [], source);
+  // The runner image brings the compiler, so the receipt says which one built the artifacts.
+  const [tool, ...toolArgs] = program.toolchain_version ?? [];
   const receipt = {
     program: program.name,
     commit: program.commit,
     runner: program.runner,
     platform: `${process.platform}/${process.arch}`,
+    image: oneLine(`${process.env.ImageOS ?? ''} ${process.env.ImageVersion ?? ''}`),
+    toolchain: tool ? oneLine(execFileSync(tool, toolArgs, { cwd: work, env, encoding: 'utf8' })) : '',
     artifacts: Object.fromEntries(
       Object.entries(program.profiles).map(([role, { artifact }]) => {
         const data = readFileSync(join(artifacts, artifact));
@@ -135,9 +151,9 @@ function summarize(report: { result: Results }): string {
     .join('\n');
 }
 
-async function trial(
-  program: NativeProgram, role: string, out: string, cases: string[], repository: string | undefined,
-): Promise<void> {
+// Writes the local profile of one role and its manifest, and returns the arguments that make
+// src/cli.ts run that profile.
+export function prepareProfile(program: NativeProgram, role: string, out: string): string[] {
   const artifacts = join(out, 'artifacts');
   const profiles = join(out, 'profiles');
   mkdirSync(profiles, { recursive: true });
@@ -153,12 +169,31 @@ async function trial(
     profile: `${role}.json`, binary, sha256: sha256(readFileSync(binary)), profile_sha256: sha256(profileText),
   }], null, 2) + '\n';
   writeFileSync(manifestPath, manifest);
+  return [
+    join(REPO, 'src', 'cli.ts'), 'run',
+    '--profile', profilePath, '--manifest', manifestPath, '--manifest-sha256', sha256(manifest),
+  ];
+}
 
+const hostEnv = () => ({ ...process.env, CONFORMANCE_NETWORK: 'host' });
+const maxReportBytes = 64 * 1024 * 1024;
+
+// Runs the full suite for one role and returns the report the weekly runner verifies, with
+// the packet receipts in it.
+export async function reportFor(program: NativeProgram, role: string, out: string, repository: string): Promise<string> {
+  const args = [...prepareProfile(program, role, out), '--repository', repository, '--stdout', '--stdout-receipts'];
+  const child = promisify(execFile)(process.execPath, args, { cwd: REPO, env: hostEnv(), maxBuffer: maxReportBytes });
+  child.child.stderr?.pipe(process.stderr, { end: false });
+  return (await child).stdout;
+}
+
+async function trial(
+  program: NativeProgram, role: string, out: string, cases: string[], repository: string | undefined,
+): Promise<void> {
   const full = cases.length === 0;
   if (full && !repository) throw new Error('A full run needs --repository for its result identity');
   const args = [
-    join(REPO, 'src', 'cli.ts'), 'run',
-    '--profile', profilePath, '--manifest', manifestPath, '--manifest-sha256', sha256(manifest),
+    ...prepareProfile(program, role, out),
     '--receipts', join(out, `receipts-${role}`),
     ...(full ? ['--repository', repository!, '--stdout'] : cases.flatMap((name) => ['--case', name])),
   ];
@@ -167,7 +202,7 @@ async function trial(
   const sink = full ? createWriteStream(reportPath) : null;
   const child = spawn(process.execPath, args, {
     cwd: REPO,
-    env: { ...process.env, CONFORMANCE_NETWORK: 'host' },
+    env: hostEnv(),
     stdio: ['ignore', sink ? 'pipe' : 'inherit', 'inherit'],
   });
   if (sink) child.stdout!.pipe(sink);
@@ -189,8 +224,8 @@ async function main(): Promise<void> {
   });
   const [command, id, role] = positionals;
   if (!id || !['build', 'trial'].includes(command)) {
-    throw new Error('Usage: node native/run.ts build <program> [--out DIR] [--jobs N]\n'
-      + '       node native/run.ts trial <program> <sender|receiver> [--out DIR] [--case NAME]... [--repository URL]');
+    throw new Error('Usage: node programs/native.ts build <program> [--out DIR] [--jobs N]\n'
+      + '       node programs/native.ts trial <program> <sender|receiver> [--out DIR] [--case NAME]... [--repository URL]');
   }
   const program = loadProgram(id);
   const out = resolve(values.out);

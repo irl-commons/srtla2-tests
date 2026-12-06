@@ -1,18 +1,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { extract } from '../native/eerimoq_moblin/extract.ts';
-import { loadProgram, localProfile } from '../native/run.ts';
+import { extract } from '../programs/eerimoq_moblin/extract.ts';
+import { loadProgram, localProfile, oneLine } from '../programs/native.ts';
 import { hostNetwork, verifyNetworkIsolation } from '../src/netns.ts';
 import { checkIdentity } from '../src/profile.ts';
 import { netstatUdpPorts, programEnv } from '../src/program.ts';
 import type { Role } from '../src/wire.ts';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const root = join(import.meta.dirname, '..', 'native');
+const root = join(import.meta.dirname, '..', 'programs');
+// The recipes that name a Windows or macOS runner.
 const programs = readdirSync(root, { withFileTypes: true })
-  .filter((entry) => entry.isDirectory())
-  .map((entry) => entry.name);
+  .filter((entry) => entry.isDirectory() && existsSync(join(root, entry.name, 'program.json')))
+  .map((entry) => entry.name)
+  .filter((name) => 'runner' in JSON.parse(readFileSync(join(root, name, 'program.json'), 'utf8')));
 
 test('netstat on macOS lists the local UDP ports', () => {
   const table = [
@@ -68,6 +70,7 @@ test('native recipes name registered programs and their own files', () => {
     const program = loadProgram(id);
     assert.deepEqual(Object.keys(program.profiles).sort(), [...program.role].sort());
     assert.ok(program.runner.startsWith('windows-') || program.runner.startsWith('macos-'));
+    assert.ok(Array.isArray(program.toolchain_version) && program.toolchain_version.length > 0);
     for (const [role, entry] of Object.entries(program.profiles)) {
       checkIdentity(id, role as Role, program.commit);
       const start = JSON.parse(readFileSync(join(root, id, entry.profile), 'utf8'));
@@ -75,6 +78,18 @@ test('native recipes name registered programs and their own files', () => {
     }
     for (const { file } of program.patches) readFileSync(join(root, id, file));
   }
+});
+
+test('only a recipe with a Windows or macOS runner builds on the runner itself', () => {
+  assert.throws(() => loadProgram('BELABOX_srtla'), /names no Windows or macOS runner/);
+  assert.throws(() => loadProgram('../programs'), /Invalid program ID/);
+});
+
+test('the build receipt keeps one printable line of what a tool printed', () => {
+  assert.equal(oneLine('\r\ngcc.exe (MinGW-Builds) 15.2.0\r\nCopyright (C) 2025\n'), 'gcc.exe (MinGW-Builds) 15.2.0');
+  assert.equal(oneLine('Swift\u001b[31m 6\tversion\n'), 'Swift?[31m 6?version');
+  assert.equal(oneLine(' \n'), '');
+  assert.equal(oneLine('x'.repeat(500)).length, 200);
 });
 
 test('a start profile becomes the local profile of its built artifact', () => {

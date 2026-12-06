@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-source "$RECIPES/common.sh"
+source "$RECIPES/native.sh"
 host="$RECIPE/host"
 generated="$WORK/generated"
 mkdir -p "$generated"

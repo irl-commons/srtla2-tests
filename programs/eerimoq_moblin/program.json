@@ -11,6 +11,10 @@
   "toolchain": {
     "native": "Swift of the runner image's default Xcode"
   },
+  "toolchain_version": [
+    "swiftc",
+    "--version"
+  ],
   "patches": [],
   "source_locks": {
     "Common/Various/CommonUtils.swift": "faef6775d9327cd60e9f06e9fb30ac7435b00fe8184f72ce8f9f684741f6f619",

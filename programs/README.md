@@ -2,6 +2,8 @@
 
 Use x86-64 Ubuntu 24.04 with Docker BuildKit and Node 26.13.1. The recipes use shell tools already present on the runner. Run the TypeScript files directly with Node.
 
+A program that only exists for Windows or macOS builds and runs on such a runner. Its recipe is in this directory too. See [Programs that need Windows or macOS](native.md). `build.ts all` leaves those recipes out.
+
 ```sh
 node programs/build.ts all --out "$RUNNER_TEMP/program-builds"
 node programs/build.ts BELABOX_srtla --key
@@ -12,7 +14,7 @@ node programs/heads.ts
 
 Use [the BELABOX recipe](BELABOX_srtla/) as an example. Create `programs/<name>/` and use the directory name as the program ID.
 
-1. In `programs/<name>/program.json`, set the public Git `source`, full 40-character `commit`, licence, and `toolchain`. Choose an `image_target` defined in `programs/Dockerfile`. List the supported roles in `role`. In `profiles`, map each role to its startup file and its artifact path under `/out`. Add the same ID, comma-separated roles, and commit to `spec/program-ids.txt`. The weekly planner (`scripts/ci-plan.ts`) finds your program through its `program.json`.
+1. In `programs/<name>/program.json`, set the public Git `source`, full 40-character `commit`, licence, and `toolchain`. Choose an `image_target` defined in `programs/Dockerfile`. For a program that needs Windows or macOS, name a `runner` in its place and follow [native.md](native.md). List the supported roles in `role`. In `profiles`, map each role to its startup file and its artifact path under `/out`. Add the same ID, comma-separated roles, and commit to `spec/program-ids.txt`. The weekly planner (`scripts/ci-plan.ts`) finds your program through its `program.json`.
 2. In `programs/<name>/build.sh`, build from the checked-out source and write the artifacts to the declared paths under `/out`. List patches as `{ "file": "name.patch" }` entries in `program.json` and keep them in the program directory. Before running `build.sh`, `programs/build-in-container.ts` checks the hashes in `source_locks` and any `submodules` pins, then applies the patches. Use `{}` when there are no source locks and `[]` when there are no patches.
 3. Add `start.sender.json`, `start.receiver.json`, or both. Set `argv` and the expected `udp_bind` ports. Use the artifact, address, and port placeholders in `programs/launch.ts`. If the program needs environment variables or a generated config file at startup, put them in the profile.
 
@@ -48,7 +50,7 @@ The build writes `<out>/index.json`. Its keys are program IDs. Each entry gives 
 
 ## Workflow check
 
-On GitHub Actions, the builder checks the current build job before building. It rejects standard artifact upload, cache-save and image-push steps in that job. The one exception is the exact step that uploads the packet receipts, which the host writes from the test runner's report. Run the check locally with `node programs/check-workflow.ts .github/workflows/weekly.yml conformance`. Build outputs stay on the runner.
+On GitHub Actions, the builder checks the current build job before building. It rejects standard artifact upload, cache-save and image-push steps in that job. The one exception is the exact step that uploads the packet receipts, which the host writes from the test runner's report. Run the check locally with `node programs/check-workflow.ts .github/workflows/weekly.yml conformance`. The job for Windows and macOS programs has the same check, with `native` as the job. Build outputs stay on the runner.
 
 ## Start a profile
 

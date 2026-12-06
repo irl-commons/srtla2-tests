@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-source "$RECIPES/common.sh"
+source "$RECIPES/native.sh"
 gcc --version
 # The flags of the project's Makefile on Windows. -static keeps the MinGW runtime out of the
 # search path of the fresh environment the trials start the program in.
