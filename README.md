@@ -33,6 +33,8 @@ The runner starts the program with a fresh environment built from the startup se
 
 To export a full run, add `--repository https://github.com/OWNER/REPOSITORY --output results.json`. The output includes the Git commit of the test checkout. The `tests.spec` field is the SHA-256 digest of `spec/registry/requirements.json`. The export also writes `results.json.sha256`, which contains the checksum of `results.json` in `sha256sum` format.
 
+On Windows and macOS there are no network namespaces. Set `CONFORMANCE_NETWORK=host` in place of `scripts/netns.sh` to use the loopback of a machine that runs nothing else. See [Programs that need Windows or macOS](native/README.md).
+
 ## Results
 
 The result file contains one sorted row per program, role, and rule. Each row uses three counted trials per case. A case passes if all trials pass and fails if all fail. If the trials of a case disagree, or the evidence that the setup worked is missing, the case is inconclusive. A rule fails if any applicable verdict case fails, passes if every applicable verdict case passes, and is inconclusive otherwise. Each applicable formatting pair contributes one verdict. If trials within either arm disagree, the pair is inconclusive. The REG_NGP pair for FMT-03 instead compares the arms trial by trial: each arm answers the first startup probe of a fresh sender with a bare or a padded REG_NGP and records the first REG1 after it. A trial pair passes when both arms sent REG1 within 0.5 seconds of each other's delay, or neither did, and fails otherwise. If a failure concerns only one rule, the other rules in that case are inconclusive.
@@ -73,6 +75,8 @@ The program package in `programs/` supplies the build entry point, start profile
 The workflow runs each built program in its runtime image in an isolated Docker container with only loopback networking, read-only mounts, and a separate unprivileged UID for the program. Each of the two profiles that a shard runs at once gets its own CPU cores. There is no CPU quota, because a used-up quota pauses the whole container, including the runner's event loop, while a program starts.
 
 The host runner receives the verified result rows over stdout and writes the result file outside the program container. The final job uploads the verified rows and their checksum even if a shard does not finish. The run stays unsuccessful while any program lacks a verified result. See [GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#administrative-privileges) and [Docker's isolated network](https://docs.docker.com/engine/network/drivers/none/).
+
+The `Native trials` workflow builds and runs the programs in `native/` on Windows and macOS runners. You start it by hand, and its results stay outside the weekly artifact.
 
 Start the weekly workflow by hand with `reuse_run_id` to keep matching rows from an earlier weekly artifact containing `reuse.json`. The reuse key hashes the program's pinned commit, the specification digest, and the runner, test cases, runtime image and program recipe files. Workflow and shard layout edits leave this key stable. Reused rows keep their original trial dates.
 

@@ -1,0 +1,5 @@
+// SrtlaServer.swift imports libsrt for the SRT server it owns. The stand-in replaces that
+// server with the suite's SRT endpoint, so the module is empty.
+module libsrt {
+    header "libsrt.h"
+}

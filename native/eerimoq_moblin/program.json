@@ -1,0 +1,24 @@
+{
+  "name": "eerimoq_moblin",
+  "role": [
+    "receiver"
+  ],
+  "source": "https://github.com/eerimoq/moblin",
+  "commit": "88799ee3549e1ee5b0c5421c31c55718bfb5d06d",
+  "licence": "MIT",
+  "runner": "macos-26",
+  "toolchain": {
+    "native": "Swift of the runner image's default Xcode"
+  },
+  "patches": [],
+  "source_locks": {
+    "Common/Various/CommonUtils.swift": "faef6775d9327cd60e9f06e9fb30ac7435b00fe8184f72ce8f9f684741f6f619",
+    "Moblin/Various/Utils/Utils.swift": "4f520087bc1d6c138534833aee2db720455c02d1502f4b50ecab0461d0dace80"
+  },
+  "profiles": {
+    "receiver": {
+      "profile": "start.receiver.json",
+      "artifact": "bin/moblin-srtla-server"
+    }
+  }
+}
