@@ -1,0 +1,24 @@
+{
+  "name": "dimadesu_bond-bunny",
+  "role": [
+    "sender"
+  ],
+  "source": "https://github.com/dimadesu/bond-bunny",
+  "commit": "3c0671dbcc585753d3b5f5fdfb4c150eebb65430",
+  "licence": "AGPL-3.0-only AND AGPL-3.0-or-later",
+  "image_target": "base",
+  "toolchain": {
+    "native": "Ubuntu Noble archive snapshot"
+  },
+  "patches": [],
+  "source_locks": {
+    ".gitmodules": "0c74b6490dfd9722d5042d17dfa98e2acdb7b200e08b5776528d79f854f7be1e",
+    "srtla-lib/src/main/cpp/CMakeLists.txt": "0d0ede457a6c71d94ee917c0c29e0f3ccecac2facd13eb0fa031bbe8761f3e28"
+  },
+  "profiles": {
+    "sender": {
+      "profile": "start.sender.json",
+      "artifact": "bin/bond-bunny-srtla"
+    }
+  }
+}
