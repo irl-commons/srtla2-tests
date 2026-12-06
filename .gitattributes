@@ -1,0 +1,3 @@
+# The spec digests, the program registry and the recipe digests are over the bytes in the
+# repository. Git for Windows would otherwise check the files out with CRLF line endings.
+* -text

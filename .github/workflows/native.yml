@@ -96,22 +96,3 @@ jobs:
             ${{ runner.temp }}/native/artifacts/receipt.json
           if-no-files-found: warn
           retention-days: 14
-
-  # Temporary while the Moblin sender is open: what the Network framework offers on the runner.
-  mac-network-probe:
-    runs-on: macos-26
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - run: scripts/host-loopback.sh
-      - run: |
-          set -euo pipefail
-          ifconfig -a | grep -E '^[a-z0-9]+:|inet '
-          swiftc --version
-          swiftc -swift-version 5 -O -o "$RUNNER_TEMP/probe" native/eerimoq_moblin/probe/Probe.swift
-          "$RUNNER_TEMP/probe" &
-          sleep 3
-          netstat -an -p udp | grep -E 'Proto|47999' || true
-          wait
