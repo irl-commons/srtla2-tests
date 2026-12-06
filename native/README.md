@@ -13,6 +13,7 @@ The recipes in `programs/` build and run in a Linux container. A program that on
 - The program runs as the same user as the test runner. The Linux workflow gives it a separate user, read-only mounts and no network.
 - macOS answers only `127.0.0.1` on its loopback interface. `scripts/host-loopback.sh` adds the other addresses the suite binds. Windows needs no change.
 - The runner finds a receiver's UDP port with `netstat`, where Linux reads `/proc/net/udp`.
+- The macOS runner stalls the test runner now and then. The suite discards an attempt with such a stall and runs it again, as it does in the Linux workflow. It happens more often here, and not at all in the Windows runs so far.
 - The results are not part of the weekly artifact. Each job uploads its report and its packet receipts as `native-<program>-<role>-<attempt>`.
 
 Treat a result from here as a result for the program on that runner image. It does not replace a row from the Linux workflow.
