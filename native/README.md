@@ -5,7 +5,7 @@ The recipes in `programs/` build and run in a Linux container. A program that on
 | Program | Roles | Runner | What runs |
 | --- | --- | --- | --- |
 | `abdulkadirozyurt_srtla-windows` | sender, receiver | `windows-2025` | The project's two programs, built with the MinGW gcc of the runner image |
-| `eerimoq_moblin` | receiver | `macos-26` | The SRTLA server sources of the app, compiled unchanged into a small command-line program |
+| `eerimoq_moblin` | sender, receiver | `macos-26` | The SRTLA client and server sources of the app, compiled unchanged into two small command-line programs. The sender's links are relay links |
 
 ## How these runs differ
 
@@ -43,14 +43,27 @@ Create `native/<name>/` with the same files as a recipe in `programs/`: `program
 
 ## The Moblin recipe
 
-Moblin is an iOS app. Its SRTLA server is a handful of Swift files that use Apple's Network framework, which macOS also has. The build compiles these files unchanged, together with the app's own timer, lock, logger and byte writer:
+Moblin is an iOS app. Its SRTLA client and server are a handful of Swift files that use Apple's Network framework, which macOS also has. The build compiles these files unchanged, together with the app's own timer, lock, logger and byte writer:
 
-- `Moblin/Media/Srtla/Common/` and `Moblin/Media/Srtla/Server/` without `SrtServer.swift` and `SrtServerClient.swift`
+- `Moblin/Media/Srtla/Common/`
+- for the receiver, `Moblin/Media/Srtla/Server/` without `SrtServer.swift` and `SrtServerClient.swift`, and `Moblin/Media/HaishinKit/Util/Atomic.swift`, `BitrateStats.swift`, `ByteWriter.swift` and `Extension/ExpressibleByIntegerLiteral+Extension.swift`
+- for the sender, `Moblin/Media/Srtla/Client/` and `Moblin/Various/Network/DnsLookup.swift`
 - `Moblin/Various/SimpleTimer.swift`, `Moblin/Various/Logger.swift`
-- `Moblin/Media/HaishinKit/Util/Atomic.swift`, `BitrateStats.swift`, `ByteWriter.swift` and `Extension/ExpressibleByIntegerLiteral+Extension.swift`
 
-Two app-wide files hold the byte accessors the SRTLA code calls, and they need the whole app to compile. `extract.ts` copies the five functions out of them at build time, and `source_locks` pins both files.
+Three app-wide files hold small helpers the SRTLA code calls, such as the byte accessors of `Data`, and they need the whole app to compile. `extract.ts` copies the named helpers out of them at build time, and `source_locks` pins the three files. `build.sh` lists every helper it takes.
 
-`host/` is the part that is not Moblin: a settings object, a stand-in for the app's SRT server, and `main`. In the app the SRTLA server forwards to its own SRT server on the SRTLA port plus one. The stand-in forwards to the suite's SRT endpoint instead.
+`host/` is the part that is not Moblin.
 
-The sender is not covered yet. It opens one connection per network interface that the system reports as cellular, Wi-Fi or wired Ethernet, and the suite's two links are loopback addresses.
+### Receiver
+
+`ServerApp.swift` and `Server.swift` hold a settings object, a stand-in for the app's SRT server, and `main`. In the app the SRTLA server forwards to its own SRT server on the SRTLA port plus one. The stand-in forwards to the suite's SRT endpoint instead.
+
+### Sender
+
+`ClientApp.swift` holds the settings types the client is created with. `Client.swift` creates the client with the settings of a new SRTLA stream in the app, hands it the suite's SRT packets where the app has its own SRT sender, and starts it again five seconds after it reports an error, as the app does.
+
+The client opens one link on every network interface that the system reports as cellular, Wi-Fi or wired Ethernet, and it binds each link to its interface. On the runner that is one Ethernet interface, and a link bound to it cannot reach a loopback address. So that link never connects and never sends, and the suite sees nothing from it.
+
+The links the suite sees are relay links. In the app a relay is a second device running Moblin in relay mode (Moblink): the streamer asks it for a tunnel, the relay answers with a UDP port, and the client adds that port as one more link. `Relay.swift` stands in for the relays. It opens one tunnel per link address of the suite, forwards every datagram unchanged between the tunnel port and the destination, and sends from the link address. The client code that registers a link, sends keepalives, chooses a link for a packet and tracks its window is the same for a relay link and an interface link. Two things differ: a relay link has no interface, and when it times out the client asks for a new tunnel where an interface link reconnects by itself. `Client.swift` answers that request the way the app's relay code does, by removing the link and adding a new tunnel.
+
+Read a sender result as a result for Moblin's SRTLA client over relay links.

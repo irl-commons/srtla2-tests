@@ -14,12 +14,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: native-trials-${{ github.ref }}
-  cancel-in-progress: true
+  # While this branch is in work, every push gets its own run and earlier runs finish.
+  group: native-trials-${{ github.sha }}
+  cancel-in-progress: false
 
 env:
   # While this branch is in work, a push runs these cases only. Empty runs the full suite.
-  PUSH_CASES: ''
+  PUSH_CASES: tx-reg1-length tx-complete-group-id tx-keepalive-timestamp tx-path-selection tx-with-ack rx-reg1-length-257 rx-keepalive-echo
 
 jobs:
   trial:
@@ -38,6 +39,9 @@ jobs:
             runner: windows-2025
           - program: eerimoq_moblin
             role: receiver
+            runner: macos-26
+          - program: eerimoq_moblin
+            role: sender
             runner: macos-26
     defaults:
       run:

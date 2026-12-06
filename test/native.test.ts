@@ -101,7 +101,7 @@ test('a start profile becomes the local profile of its built artifact', () => {
   assert.throws(() => localProfile(program, 'receiver', start, '/builds'), /no receiver profile/);
 });
 
-test('extraction takes whole functions and refuses a missing or repeated name', () => {
+test('extraction takes whole members of the named extension and refuses a missing or repeated name', () => {
   const source = [
     'extension Data {',
     '    func first(offset: Int = 0) -> UInt16 {',
@@ -117,10 +117,37 @@ test('extraction takes whole functions and refuses a missing or repeated name', 
     '    func twice() {}',
     '    func twice(value: Int) {}',
     '}',
+    '',
+    'extension Comparable {',
+    '    func clamped(to limits: ClosedRange<Self>) -> Self {',
+    '        min(max(self, limits.lowerBound), limits.upperBound)',
+    '    }',
+    '}',
+    '',
+    'extension FloatingPoint {',
+    '    func clamped(to limits: ClosedRange<Self>) -> Self {',
+    '        self',
+    '    }',
+    '}',
+    '',
+    'extension Data {',
+    '    init(text: String) {',
+    '        self.init(text.utf8)',
+    '    }',
+    '',
+    '    var size: Int {',
+    '        count',
+    '    }',
+    '}',
   ].join('\n');
   const text = extract(source, 'extension Data', ['second', 'first']);
-  assert.ok(text.startsWith('import Foundation\n\nextension Data {\n    static func second'));
+  assert.ok(text.startsWith('import Foundation\nimport Network\n\nextension Data {\n    static func second'));
   assert.ok(text.includes('}.bigEndian\n    }\n}\n'));
+  assert.ok(extract(source, 'extension Comparable', ['clamped']).includes('min(max(self'));
+  const later = extract(source, 'extension Data', ['init(text:', 'size']);
+  assert.ok(later.includes('    init(text: String) {\n        self.init(text.utf8)\n    }\n\n    var size: Int {'));
   assert.throws(() => extract(source, 'extension Data', ['third']), /found 0/);
   assert.throws(() => extract(source, 'extension Data', ['twice']), /found 2/);
+  assert.throws(() => extract(source, 'extension Data', ['clamped']), /found 0/);
+  assert.throws(() => extract(source, 'extension Substring', ['first']), /found 0/);
 });

@@ -1,5 +1,5 @@
-// What the SRTLA code expects from the rest of the Moblin app: the settings it reads and the
-// SRT server it would start next to the SRTLA server.
+// What the SRTLA server expects from the rest of the Moblin app: the settings it reads and
+// the SRT server it would start next to itself.
 
 import Foundation
 
@@ -43,11 +43,4 @@ final class SrtServer: @unchecked Sendable {
     func start() {}
 
     func stop() {}
-}
-
-func logToStandardError() {
-    logger.debugEnabled = true
-    logger.handler = { message in
-        FileHandle.standardError.write(Data((message + "\n").utf8))
-    }
 }
