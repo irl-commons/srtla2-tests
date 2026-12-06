@@ -1,0 +1,26 @@
+{
+  "name": "OpenIRL_openirl-relay",
+  "role": [
+    "receiver"
+  ],
+  "source": "https://github.com/OpenIRL/openirl-relay",
+  "commit": "93c43cec79723495912172c95962c534d6a6f94c",
+  "licence": "LicenseRef-PolyForm-Perimeter-1.0.1 AND Elastic-2.0",
+  "image_target": "cpp-libs",
+  "toolchain": {
+    "native": "Ubuntu Noble archive snapshot"
+  },
+  "patches": [],
+  "source_locks": {
+    ".gitmodules": "8c62d7d9e349ba6499d5808837e04267f7d83a97479139d94755f95ee04f0e36"
+  },
+  "profiles": {
+    "receiver": {
+      "profile": "start.receiver.json",
+      "artifact": "bin/relay"
+    }
+  },
+  "submodules": {
+    "srt": "9be77b5f2e074e7c05f9a068e4068ea8e22913b3"
+  }
+}

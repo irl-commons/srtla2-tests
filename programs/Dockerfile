@@ -39,3 +39,8 @@ FROM rust AS rust-srt
 RUN bash /usr/local/lib/apt-install.sh \
     srt-tools \
     && rm -rf /var/lib/apt/lists/*
+
+FROM base AS cpp-libs
+RUN bash /usr/local/lib/apt-install.sh \
+    libsodium-dev libsqlite3-dev libssl-dev \
+    && rm -rf /var/lib/apt/lists/*
