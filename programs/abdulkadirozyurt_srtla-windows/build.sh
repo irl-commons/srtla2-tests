@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
 source "$RECIPES/native.sh"
-# Temporary, to check that the weekly run lists this program as not run.
-exit 1
 gcc --version
 # The flags of the project's Makefile on Windows. -static keeps the MinGW runtime out of the
 # search path of the fresh environment the trials start the program in.
