@@ -33,7 +33,7 @@ node programs/native.ts trial abdulkadirozyurt_srtla-windows sender --out "$TMPD
   --repository https://github.com/OWNER/REPOSITORY
 ```
 
-Add `--case NAME` to `trial` for a short run of named cases. Use a machine that runs nothing else. The build runs the program's build with network access, and the trials run the program without a sandbox.
+Add `--case NAME` to `trial` for a short run of named cases. The packet receipts of a run go to `receipts-<role>` in the build folder, and those of a later run with the same build to `receipts-<role>-2` and so on. Use a machine that runs nothing else. The build runs the program's build with network access, and the trials run the program without a sandbox.
 
 The weekly workflow runs both roles and writes the result shard that the final job merges:
 

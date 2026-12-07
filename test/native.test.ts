@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { extract } from '../programs/eerimoq_moblin/extract.ts';
-import { loadProgram, localProfile, oneLine } from '../programs/native.ts';
+import { freshReceipts, loadProgram, localProfile, oneLine } from '../programs/native.ts';
 import { hostNetwork, verifyNetworkIsolation } from '../src/netns.ts';
 import { checkIdentity } from '../src/profile.ts';
 import { netstatUdpPorts, programEnv } from '../src/program.ts';
 import type { Role } from '../src/wire.ts';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const root = join(import.meta.dirname, '..', 'programs');
@@ -90,6 +91,21 @@ test('the build receipt keeps one printable line of what a tool printed', () => 
   assert.equal(oneLine('Swift\u001b[31m 6\tversion\n'), 'Swift?[31m 6?version');
   assert.equal(oneLine(' \n'), '');
   assert.equal(oneLine('x'.repeat(500)).length, 200);
+});
+
+test('every run of the trials in one build folder gets its own receipts folder', () => {
+  const out = mkdtempSync(join(tmpdir(), 'srtla-native-receipts-'));
+  try {
+    const expected = ['receipts-sender', 'receipts-sender-2', 'receipts-sender-3'].map((name) => join(out, name));
+    for (const path of expected) {
+      assert.equal(freshReceipts(out, 'sender'), path);
+      // The suite creates the folder it is given. It fails if the folder exists.
+      mkdirSync(path);
+    }
+    assert.equal(freshReceipts(out, 'receiver'), join(out, 'receipts-receiver'));
+  } finally {
+    rmSync(out, { force: true, recursive: true });
+  }
 });
 
 test('a start profile becomes the local profile of its built artifact', () => {

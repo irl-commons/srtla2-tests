@@ -187,14 +187,26 @@ export async function reportFor(program: NativeProgram, role: string, out: strin
   return (await child).stdout;
 }
 
+// The suite creates the receipts folder and refuses one that exists, so that no receipt is
+// overwritten. Every run of the trials with the same build folder gets a folder of its own:
+// receipts-<role>, then receipts-<role>-2 and so on.
+export function freshReceipts(out: string, role: string): string {
+  for (let run = 1; ; run++) {
+    const path = join(out, run === 1 ? `receipts-${role}` : `receipts-${role}-${run}`);
+    if (!existsSync(path)) return path;
+  }
+}
+
 async function trial(
   program: NativeProgram, role: string, out: string, cases: string[], repository: string | undefined,
 ): Promise<void> {
   const full = cases.length === 0;
   if (full && !repository) throw new Error('A full run needs --repository for its result identity');
+  const receipts = freshReceipts(out, role);
+  console.error(`Packet receipts: ${receipts}`);
   const args = [
     ...prepareProfile(program, role, out),
-    '--receipts', join(out, `receipts-${role}`),
+    '--receipts', receipts,
     ...(full ? ['--repository', repository!, '--stdout'] : cases.flatMap((name) => ['--case', name])),
   ];
   // A full run prints its report on standard output. A run of named cases prints nothing there.
