@@ -57,9 +57,11 @@ jobs:
           fi
           echo "gst_cache_key=$GST_CACHE_KEY" >> "$GITHUB_OUTPUT"
 
+  # Also runs ahead of a Windows or macOS job, so that the image is in the cache before a
+  # program with the rights of its job starts. An entry that exists cannot be replaced.
   gst-image:
     needs: plan
-    if: needs.plan.outputs.needs_gst == 'true'
+    if: needs.plan.outputs.needs_gst == 'true' || needs.plan.outputs.has_native == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 100
     continue-on-error: true
@@ -161,8 +163,8 @@ jobs:
   # Programs that only exist for Windows or macOS. They run on the runner itself, without the
   # container, the separate user and the closed network of the Linux shards. See programs/native.md.
   native:
-    needs: plan
-    if: ${{ needs.plan.outputs.has_native == 'true' }}
+    needs: [plan, gst-image]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.has_native == 'true' }}
     name: Conformance shard ${{ matrix.shard }} (${{ matrix.runner }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 150
@@ -275,6 +277,9 @@ jobs:
             runners.json
             runners.json.sha256
           if-no-files-found: error
+          # A Windows or macOS job could have uploaded an artifact under this name. All of
+          # them have ended by now, and this upload takes its place.
+          overwrite: true
           retention-days: 28
       # A program on a Windows or macOS runner may be missing: reuse.json lists it under not_run.
       - name: Require a result for every program in the Linux shards

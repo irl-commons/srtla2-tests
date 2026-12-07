@@ -70,6 +70,12 @@ test('a program that names a Windows or macOS runner gets its own shard after th
   assert.ok(jobText('native').includes('\n    continue-on-error: true\n'));
   assert.ok(!jobText('conformance').includes('\n    continue-on-error:'));
   assert.ok(!jobText('results').includes('continue-on-error:'));
+  // A program on these runners has the rights of its job. Its job starts after the runtime
+  // image is in the cache, and the final job replaces a results artifact uploaded before it.
+  assert.ok(jobText('native').startsWith('    needs: [plan, gst-image]\n'));
+  assert.ok(jobText('gst-image').includes("needs.plan.outputs.has_native == 'true'"));
+  assert.ok(jobText('results').includes('\n          overwrite: true\n'));
+  assert.ok(!jobText('native').includes('overwrite:') && !jobText('conformance').includes('overwrite:'));
 });
 
 test('a recipe may name only a hosted Windows or macOS runner, and no image with it', async () => {
