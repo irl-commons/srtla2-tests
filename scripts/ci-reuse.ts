@@ -17,6 +17,13 @@ const runtimeInputs = [
   'programs/apt-install.sh', 'programs/build.ts', 'programs/build-in-container.ts',
   'programs/common.sh', 'programs/launch.ts',
 ];
+// What builds and starts a program on a Windows or macOS runner. The compiler comes with the
+// runner image and is not in the key: a run with a reuse source keeps such a row until one
+// of these inputs changes, and a scheduled run tests every program again.
+const nativeInputs = [
+  '.node-version', 'scripts/ci-runtime.ts', 'scripts/host-loopback.sh',
+  'programs/common.sh', 'programs/native.sh', 'programs/native.ts',
+];
 
 interface ReuseManifest {
   version: 1;
@@ -41,13 +48,15 @@ async function hashFiles(root: string, paths: string[]): Promise<string> {
 export async function reuseKeys(
   packageRoot: string, programs: readonly Declaration[], runnerRoot = repositoryRoot,
 ): Promise<Map<string, string>> {
-  const runner = await hashFiles(runnerRoot, [
-    ...runtimeInputs.map((path) => join(runnerRoot, path)), ...await filesUnder(join(runnerRoot, 'src')),
-  ]);
-  return new Map(await Promise.all(programs.map(async ({ id, commit }) => {
+  const suite = await filesUnder(join(runnerRoot, 'src'));
+  const hashInputs = (inputs: string[]) =>
+    hashFiles(runnerRoot, [...inputs.map((path) => join(runnerRoot, path)), ...suite]);
+  const container = await hashInputs(runtimeInputs);
+  const native = programs.some(({ runner }) => runner) ? await hashInputs(nativeInputs) : '';
+  return new Map(await Promise.all(programs.map(async ({ id, commit, runner }) => {
     const root = join(packageRoot, id);
     const recipe = await hashFiles(root, await filesUnder(root));
-    return [id, sha256(JSON.stringify([commit, REQUIREMENTS_DIGEST, runner, recipe]))] as const;
+    return [id, sha256(JSON.stringify([commit, REQUIREMENTS_DIGEST, runner ? native : container, recipe]))] as const;
   })));
 }
 
@@ -166,10 +175,13 @@ if (import.meta.main) {
   const repository = `https://github.com/${process.env.GITHUB_REPOSITORY}`;
   const reused = directory ? await importRows(packageRoot, programs, directory, repository, sourceCommit) : [];
   const labels = directory ? await importLabels(directory, reused) : [];
-  const include = remainingGroups(groups, reused);
-  const matrix = JSON.stringify({ include });
+  const remaining = remainingGroups(groups, reused);
+  const include = remaining.filter((group) => !group.runner);
+  const native = remaining.filter((group) => group.runner);
   const outputs = [
-    `matrix=${matrix}`, `has_work=${include.length > 0}`, `needs_gst=${include.some((group) => group.image === 'gst')}`,
+    `matrix=${JSON.stringify({ include })}`, `has_work=${include.length > 0}`,
+    `native_matrix=${JSON.stringify({ include: native })}`, `has_native=${native.length > 0}`,
+    `needs_gst=${include.some((group) => group.image === 'gst')}`,
     `reused=${gzipSync(JSON.stringify({ results: reused, labels })).toString('base64')}`,
   ];
   console.log(outputs.join('\n'));

@@ -192,9 +192,15 @@ function main() {
   const recipes = readdirSync(ROOT)
     .filter(name => existsSync(join(ROOT, name, 'program.json')))
     .sort();
-  const names = positionals.length === 1 && positionals[0] === 'all' ? recipes : positionals;
+  // A recipe that names a Windows or macOS runner builds on that runner, with native.ts.
+  const native = recipes.filter(name => 'runner' in JSON.parse(readFileSync(join(ROOT, name, 'program.json'), 'utf8')));
+  const names = positionals.length === 1 && positionals[0] === 'all'
+    ? recipes.filter(name => !native.includes(name)) : positionals;
   if (!names.length) throw new Error('Provide at least one program ID or all.');
-  for (const name of names) if (!recipes.includes(name)) throw new Error(`Unknown program: ${name}`);
+  for (const name of names) {
+    if (!recipes.includes(name)) throw new Error(`Unknown program: ${name}`);
+    if (native.includes(name)) throw new Error(`${name} builds on its own runner. Use programs/native.ts`);
+  }
   const jobs = Number(values.jobs);
   const timeout = Number(values.timeout);
   if (![jobs, timeout].every(n => Number.isSafeInteger(n) && n > 0)) {

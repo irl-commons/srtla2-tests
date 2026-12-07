@@ -34,6 +34,10 @@ interface ManifestEntry {
 }
 
 export const shaPattern = /^[0-9a-f]{40}$/;
+// A GitHub-hosted Windows or macOS runner label, such as windows-2025 or macos-26, in the recipe
+// of a program that cannot run in the Linux container. The weekly workflow starts a job on
+// this label, so nothing else may stand there.
+export const runnerPattern = /^(?:windows|macos)-\d+(?:-[a-z0-9]+)*$/;
 const binaryPattern = /^[0-9a-f]{64}$/;
 export const idPattern = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 

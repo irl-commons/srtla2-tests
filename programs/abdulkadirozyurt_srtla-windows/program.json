@@ -1,0 +1,30 @@
+{
+  "name": "abdulkadirozyurt_srtla-windows",
+  "role": [
+    "receiver",
+    "sender"
+  ],
+  "source": "https://github.com/abdulkadirozyurt/srtla-windows",
+  "commit": "7037f9980dd8c5eecb308978734a3263ad090f14",
+  "licence": "AGPL-3.0-or-later",
+  "runner": "windows-2025",
+  "toolchain": {
+    "native": "MinGW-w64 gcc of the runner image"
+  },
+  "toolchain_version": [
+    "gcc",
+    "--version"
+  ],
+  "patches": [],
+  "source_locks": {},
+  "profiles": {
+    "receiver": {
+      "profile": "start.receiver.json",
+      "artifact": "bin/srtla_rec.exe"
+    },
+    "sender": {
+      "profile": "start.sender.json",
+      "artifact": "bin/srtla_send.exe"
+    }
+  }
+}

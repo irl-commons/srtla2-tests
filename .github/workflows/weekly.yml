@@ -26,6 +26,8 @@ jobs:
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
       has_work: ${{ steps.plan.outputs.has_work }}
+      native_matrix: ${{ steps.plan.outputs.native_matrix }}
+      has_native: ${{ steps.plan.outputs.has_native }}
       needs_gst: ${{ steps.plan.outputs.needs_gst }}
       reused: ${{ steps.plan.outputs.reused }}
       gst_cache_key: ${{ steps.plan.outputs.gst_cache_key }}
@@ -55,12 +57,17 @@ jobs:
           fi
           echo "gst_cache_key=$GST_CACHE_KEY" >> "$GITHUB_OUTPUT"
 
+  # Also runs ahead of a Windows or macOS job, so that the image is in the cache before a
+  # program with the rights of its job starts. An entry that exists cannot be replaced.
   gst-image:
     needs: plan
-    if: needs.plan.outputs.needs_gst == 'true'
+    if: needs.plan.outputs.needs_gst == 'true' || needs.plan.outputs.has_native == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 100
     continue-on-error: true
+    outputs:
+      # True only when a lookup in this job found the entry under the exact key.
+      in_cache: ${{ steps.cached.outputs.cache-hit == 'true' || steps.confirm.outputs.cache-hit == 'true' }}
     steps:
       - id: cached
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -84,6 +91,14 @@ jobs:
         with:
           path: ${{ runner.temp }}/srtla-gst-image.tar
           key: ${{ needs.plan.outputs.gst_cache_key }}
+      # The save step can end without an error and without an entry.
+      - if: steps.cached.outputs.cache-hit != 'true'
+        id: confirm
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/srtla-gst-image.tar
+          key: ${{ needs.plan.outputs.gst_cache_key }}
+          lookup-only: true
 
   conformance:
     needs: [plan, gst-image]
@@ -156,8 +171,77 @@ jobs:
           payload=$(node scripts/ci-merge.ts --pack-shard "$result")
           printf 'payload=%s\n' "$payload" >> "$GITHUB_OUTPUT"
 
+  # Programs that only exist for Windows or macOS. They run on the runner itself, without the
+  # container, the separate user and the closed network of the Linux shards. See programs/native.md.
+  native:
+    needs: [plan, gst-image]
+    # Without the runtime image in the cache these jobs do not start, and their programs are
+    # listed as not run: a program here could otherwise save an entry under that key.
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.has_native == 'true' && needs.gst-image.outputs.in_cache == 'true' }}
+    name: Conformance shard ${{ matrix.shard }} (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 150
+    # A failed job here leaves its program without a result. It does not fail the run.
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.native_matrix) }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      CONFORMANCE_NETWORK: host
+    outputs:
+      shard_6: ${{ matrix.shard == 6 && steps.result.outputs.payload || '' }}
+      shard_7: ${{ matrix.shard == 7 && steps.result.outputs.payload || '' }}
+      shard_8: ${{ matrix.shard == 8 && steps.result.outputs.payload || '' }}
+      shard_9: ${{ matrix.shard == 9 && steps.result.outputs.payload || '' }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Add the loopback addresses
+        if: runner.os == 'macOS'
+        run: scripts/host-loopback.sh
+      - name: Check the loopback paths
+        run: node scripts/namespace-probe.ts
+      - name: Build and test the pinned program
+        # Shorter than the job's limit, so a run that hangs ends as a failed step.
+        timeout-minutes: 140
+        env:
+          SHARD_PROGRAMS: ${{ toJSON(matrix.programs) }}
+          CONFORMANCE_RECEIPTS: ${{ runner.temp }}/conformance-receipts
+        run: |
+          set -euo pipefail
+          program=$(node -p 'const ids = JSON.parse(process.env.SHARD_PROGRAMS); if (ids.length !== 1) throw new Error("Expected one program"); ids[0]')
+          unset GITHUB_OUTPUT
+          stop_token=$(node -p 'require("node:crypto").randomUUID()')
+          trap 'printf "\n::%s::\n" "$stop_token"' EXIT
+          printf '::stop-commands::%s\n' "$stop_token"
+          node programs/native.ts build "$program" --out "$RUNNER_TEMP/program-build" 2>&1
+          node scripts/ci-run-native.ts "$RUNNER_TEMP/program-build" "$RUNNER_TEMP/conformance-shard" "$program" 2>&1
+      - name: Keep the packet receipts for two weeks
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: conformance-receipts-${{ matrix.shard }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/conformance-receipts/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Export the verified shard
+        id: result
+        run: |
+          set -euo pipefail
+          result="$RUNNER_TEMP/conformance-shard/shard.json"
+          payload=$(node scripts/ci-merge.ts --pack-shard "$result")
+          printf 'payload=%s\n' "$payload" >> "$GITHUB_OUTPUT"
+
   results:
-    needs: [plan, conformance]
+    needs: [plan, conformance, native]
     if: ${{ always() && needs.plan.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -173,6 +257,7 @@ jobs:
           node-version-file: .node-version
           package-manager-cache: false
       - name: Merge the verified result files
+        id: merge
         env:
           GH_TOKEN: ${{ github.token }}
           REUSED: ${{ needs.plan.outputs.reused }}
@@ -181,12 +266,18 @@ jobs:
           SHARD_3: ${{ needs.conformance.outputs.shard_3 }}
           SHARD_4: ${{ needs.conformance.outputs.shard_4 }}
           SHARD_5: ${{ needs.conformance.outputs.shard_5 }}
+          SHARD_6: ${{ needs.native.outputs.shard_6 }}
+          SHARD_7: ${{ needs.native.outputs.shard_7 }}
+          SHARD_8: ${{ needs.native.outputs.shard_8 }}
+          SHARD_9: ${{ needs.native.outputs.shard_9 }}
         run: |
           set -euo pipefail
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=100" --paginate --slurp \
             | node scripts/ci-merge.ts --weekly results.json
-      - run: sha256sum --check results.json.sha256 reuse.json.sha256 labels.json.sha256 trials.json.sha256
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+      - run: sha256sum --check results.json.sha256 reuse.json.sha256 labels.json.sha256 trials.json.sha256 runners.json.sha256
+      # scripts/ci-reuse-source.ts looks for this step by its name.
+      - name: Upload the verified results
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: ${{ github.run_attempt == 1 && 'conformance-results' || format('conformance-results-{0}', github.run_attempt) }}
           path: |
@@ -198,7 +289,15 @@ jobs:
             labels.json.sha256
             trials.json
             trials.json.sha256
+            runners.json
+            runners.json.sha256
           if-no-files-found: error
+          # A Windows or macOS job could have uploaded an artifact under this name. All of
+          # them have ended by now, and this upload takes its place.
+          overwrite: true
           retention-days: 28
-      - name: Require a complete result for a successful run
-        run: jq -e '.not_run == []' reuse.json >/dev/null
+      # A program on a Windows or macOS runner may be missing: reuse.json lists it under not_run.
+      - name: Require a result for every program in the Linux shards
+        env:
+          REQUIRED_NOT_RUN: ${{ steps.merge.outputs.required_not_run }}
+        run: test "$REQUIRED_NOT_RUN" = '[]'

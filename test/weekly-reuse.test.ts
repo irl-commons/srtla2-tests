@@ -6,9 +6,10 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { mergeWeekly, packWeeklyShard, successfulShardJobs } from '../scripts/ci-merge.ts';
+import { mergeWeekly, optionalPrograms, packWeeklyShard, successfulShardJobs } from '../scripts/ci-merge.ts';
 import { declaration, plan } from '../scripts/ci-plan.ts';
 import { importLabels, importRows, readChecked, remainingGroups, reuseKeys } from '../scripts/ci-reuse.ts';
+import { resultsArtifact, uploadStep } from '../scripts/ci-reuse-source.ts';
 import { testsIdentity } from '../src/results.ts';
 import type { ResultRow } from '../src/results.ts';
 import { sha256 } from '../src/spec.ts';
@@ -23,6 +24,9 @@ const pins = {
   OpenIRL_srtla: '2b19d400d88f2a35ad225d2ea048c04335e69803',
   'e04_go-srtla': '8a3b55ba562891ddc6d272cb015e136035bbffc8',
 };
+// A program that runs on a macOS runner, for the tests that add it to the fixtures.
+const native = { id: 'eerimoq_moblin', commit: '88799ee3549e1ee5b0c5421c31c55718bfb5d06d', runner: 'macos-26' };
+const commits: Record<string, string> = { ...pins, [native.id]: native.commit };
 const cases = suite.filter((item) => item.role === 'receiver');
 const coverage = Object.fromEntries(cases.map(({ name }) => [name, 3]));
 const rules = [...new Set(cases.filter(givesRow).flatMap((item) => item.rules))];
@@ -45,15 +49,24 @@ async function fixtures(root: string) {
   return packageRoot;
 }
 
+async function nativeFixture(packageRoot: string) {
+  const dir = join(packageRoot, native.id);
+  await mkdir(dir);
+  await writeFile(join(dir, 'program.json'), JSON.stringify({
+    commit: native.commit, profiles: { receiver: {} }, runner: native.runner,
+  }));
+  await writeFile(join(dir, 'start.receiver.json'), '{}');
+}
+
 // With a label, ACK-02 fails and ACK-01 is blocked by it.
 const verdictFor = (rule: string, labelled: boolean) =>
   !labelled ? 'pass' : rule === 'ACK-02' ? 'fail' : rule === 'ACK-01' ? 'inconclusive' : 'pass';
 const blocked = (program: string) =>
   ({ program, role: 'receiver', rule: 'ACK-01', label: 'blocked', blocked_by: ['ACK-02'] }) as const;
 
-function pack(program: keyof typeof pins, identity: typeof first, date: string, trials = directTrials, labelled = false) {
+function pack(program: string, identity: typeof first, date: string, trials = directTrials, labelled = false) {
   const rows: ResultRow[] = rules.map((rule) => ({
-    program, role: 'receiver', commit: pins[program], rule, verdict: verdictFor(rule, labelled), runs: 3, date,
+    program, role: 'receiver', commit: commits[program], rule, verdict: verdictFor(rule, labelled), runs: 3, date,
   }));
   const text = JSON.stringify({
     result: { tests: identity, results: rows }, labels: labelled ? [blocked(program)] : [],
@@ -73,6 +86,72 @@ test('selective reruns keep carried successes and use the newest conclusion for 
     { jobs: [job(4, 1, 14, 'failure'), job(5, 1, 15, 'success'), job(5, 2, 23, null)] },
   ];
   assert.deepEqual(successfulShardJobs(pages), ['Conformance shard 1', 'Conformance shard 4']);
+});
+
+test('a shard job on a Windows or macOS runner counts under its shard number', () => {
+  const job = (name: string, run_attempt: number, id: number, conclusion: string | null) => ({ name, run_attempt, id, conclusion });
+  const pages = [{
+    jobs: [
+      job('Conformance shard 6 (windows-2025)', 1, 16, 'success'),
+      job('Conformance shard 7 (macos-26)', 1, 17, 'success'),
+      job('Conformance shard 7 (macos-26)', 2, 27, 'failure'),
+      job('Conformance shard 8 (macos-15-intel)', 1, 18, 'success'),
+      job('Conformance shard 9 (ubuntu-24.04)', 1, 19, 'success'),
+      job('Conformance shard 10 (windows-2025) again', 1, 20, 'success'),
+    ],
+  }];
+  assert.deepEqual(successfulShardJobs(pages), ['Conformance shard 6', 'Conformance shard 8']);
+});
+
+test('a program on a Windows or macOS runner may be missing, and the results say where it ran', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'srtla-native-'));
+  try {
+    const packageRoot = await fixtures(root);
+    await nativeFixture(packageRoot);
+    const groups = await plan(packageRoot);
+    const linux = groups.filter((group) => !group.runner);
+    assert.deepEqual(groups.filter((group) => group.runner), [
+      { shard: linux.length + 1, programs: [native.id], runner: native.runner },
+    ]);
+    assert.deepEqual(await optionalPrograms(packageRoot), [native.id]);
+    const date = '2026-12-06';
+    const jobs = linux.map((group) => `Conformance shard ${group.shard}`);
+    const packed = Object.fromEntries(linux.map((group) => [`SHARD_${group.shard}`, pack(group.programs[0], first, date)]));
+    const read = async (folder: string, file: string) => JSON.parse((await readChecked(join(folder, file))).text);
+
+    const partial = join(root, 'partial');
+    await mkdir(partial);
+    assert.deepEqual(await mergeWeekly(packageRoot, join(partial, 'results.json'), {
+      identity: first, reused: [], successfulJobs: jobs, packed,
+    }), [native.id]);
+    assert.deepEqual((await read(partial, 'reuse.json')).not_run, [native.id]);
+    const partialResults = await readChecked(join(partial, 'results.json'));
+    assert.deepEqual(await read(partial, 'runners.json'), { tests: first, results_sha256: partialResults.digest, runners: {} });
+
+    const complete = join(root, 'complete');
+    await mkdir(complete);
+    const shard = linux.length + 1;
+    assert.deepEqual(await mergeWeekly(packageRoot, join(complete, 'results.json'), {
+      identity: first, reused: [], successfulJobs: [...jobs, `Conformance shard ${shard}`],
+      packed: { ...packed, [`SHARD_${shard}`]: pack(native.id, first, date) },
+    }), []);
+    const results = await readChecked(join(complete, 'results.json'));
+    assert.deepEqual(await read(complete, 'runners.json'), {
+      tests: first, results_sha256: results.digest, runners: { [native.id]: native.runner },
+    });
+    // The rows keep their fields, so a reader of results.json alone needs no change.
+    const rows: ResultRow[] = JSON.parse(results.text).results;
+    assert.ok(rows.some((row) => row.program === native.id));
+    assert.ok(rows.every((row) => Object.keys(row).join() === 'program,role,commit,rule,verdict,runs,date'));
+
+    const programs = await Promise.all(Object.keys(commits).map((id) => declaration(packageRoot, id)));
+    const reused = await importRows(packageRoot, programs, complete, repository, first.commit);
+    assert.deepEqual(remainingGroups(groups, reused), []);
+    assert.deepEqual(remainingGroups(groups, await importRows(packageRoot, programs, partial, repository, first.commit)),
+      groups.filter((group) => group.runner));
+  } finally {
+    await rm(root, { force: true, recursive: true });
+  }
 });
 
 test('a loaded shard fits in one Linux merge-job environment variable', () => {
@@ -115,7 +194,7 @@ test('the merge drops a shard that exceeds the uncompressed size limit', async (
   try {
     const packageRoot = await fixtures(root);
     const [group] = await plan(packageRoot);
-    const program = group.programs[0] as keyof typeof pins;
+    const program = group.programs[0];
     const compressed = pack(program, first, '2026-12-05').split(':')[1];
     const shard = gunzipSync(Buffer.from(compressed, 'base64')).toString() + ' '.repeat(4 * 1024 * 1024);
     const supplied = `${sha256(shard)}:${gzipSync(shard).toString('base64')}`;
@@ -145,8 +224,8 @@ test('a partial result keeps verified shards and a later run combines retained a
     const missing = await mergeWeekly(packageRoot, join(source, 'results.json'), {
       identity: first, reused: [], successfulJobs: [shard(passing), shard(corrupt)],
       packed: {
-        [key(passing)]: pack(passing.programs[0] as keyof typeof pins, first, originalDate, directTrials, true),
-        [key(failed)]: pack(failed.programs[0] as keyof typeof pins, first, originalDate),
+        [key(passing)]: pack(passing.programs[0], first, originalDate, directTrials, true),
+        [key(failed)]: pack(failed.programs[0], first, originalDate),
         [key(corrupt)]: '0'.repeat(64) + ':e30=',
       },
     });
@@ -179,8 +258,8 @@ test('a partial result keeps verified shards and a later run combines retained a
     assert.deepEqual(await mergeWeekly(packageRoot, join(target, 'results.json'), {
       identity: second, reused, reusedLabels, successfulJobs: [shard(failed), shard(corrupt)],
       packed: {
-        [key(failed)]: pack(failed.programs[0] as keyof typeof pins, second, nextDate),
-        [key(corrupt)]: pack(corrupt.programs[0] as keyof typeof pins, second, nextDate),
+        [key(failed)]: pack(failed.programs[0], second, nextDate),
+        [key(corrupt)]: pack(corrupt.programs[0], second, nextDate),
       },
     }), []);
     const complete = await importRows(packageRoot, programs, target, repository, second.commit);
@@ -242,4 +321,71 @@ test('reuse keys follow runtime and recipe inputs but ignore workflow and shardi
   } finally {
     await rm(root, { force: true, recursive: true });
   }
+});
+
+test('the reuse key of a Windows or macOS program follows its own build inputs', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'srtla-native-key-'));
+  try {
+    const packageRoot = await fixtures(root);
+    await nativeFixture(packageRoot);
+    const programs = await Promise.all(Object.keys(commits).map((id) => declaration(packageRoot, id)));
+    const runner = join(root, 'runner');
+    await mkdir(runner);
+    for (const dir of ['src', 'scripts', 'programs']) {
+      await cp(join(repositoryRoot, dir), join(runner, dir), { recursive: true });
+    }
+    await cp(join(repositoryRoot, '.node-version'), join(runner, '.node-version'));
+    const initial = await reuseKeys(packageRoot, programs, runner);
+    const changedBy = async (path: string) => {
+      const file = join(runner, path);
+      const original = await readFile(file);
+      await appendFile(file, '\n');
+      const keys = await reuseKeys(packageRoot, programs, runner);
+      await writeFile(file, original);
+      return programs.filter(({ id }) => keys.get(id) !== initial.get(id)).map(({ id }) => id).sort();
+    };
+    const linux = Object.keys(pins).sort();
+    assert.deepEqual(await changedBy('programs/native.ts'), [native.id]);
+    assert.deepEqual(await changedBy('scripts/host-loopback.sh'), [native.id]);
+    assert.deepEqual(await changedBy('programs/Dockerfile'), linux);
+    assert.deepEqual(await changedBy('programs/launch.ts'), linux);
+    assert.deepEqual(await changedBy('programs/common.sh'), [...linux, native.id].sort());
+    assert.deepEqual(await changedBy('src/program.ts'), [...linux, native.id].sort());
+  } finally {
+    await rm(root, { force: true, recursive: true });
+  }
+});
+
+test('reuse takes the results only from the last attempt, and only if the final job uploaded them', async () => {
+  const artifact = (name: string, expired = false) => ({ name, expired });
+  const final = (conclusion: string | null, name = 'results') => ({
+    name,
+    steps: [{ name: 'Merge the verified result files', conclusion: 'success' }, { name: uploadStep, conclusion }],
+  });
+  const shard = { name: 'Conformance shard 6 (windows-2025)', steps: [{ name: uploadStep, conclusion: 'success' }] };
+  const receipts = artifact('conformance-receipts-6-1');
+  assert.equal(resultsArtifact(1, [receipts, artifact('conformance-results')], [shard, final('success')]), 'conformance-results');
+  assert.equal(
+    resultsArtifact(2, [artifact('conformance-results'), artifact('conformance-results-2')], [final('success')]),
+    'conformance-results-2',
+  );
+  // The final job was cancelled, failed before its upload or never ran. An artifact of that
+  // name is then not its own.
+  for (const jobs of [[final('cancelled')], [final('failure')], [final('skipped')], [final(null)], [shard], []]) {
+    assert.throws(() => resultsArtifact(1, [artifact('conformance-results')], jobs), /did not upload/);
+  }
+  assert.throws(() => resultsArtifact(1, [artifact('conformance-results')], [final('success'), final('success')]), /did not upload/);
+  assert.throws(
+    () => resultsArtifact(1, [artifact('conformance-results')], [{ name: 'results', steps: [...final('success').steps, ...final('success').steps] }]),
+    /did not upload/,
+  );
+  // A later attempt without results does not fall back to an earlier attempt's artifact.
+  assert.throws(() => resultsArtifact(2, [artifact('conformance-results')], [final('success')]), /last attempt/);
+  assert.throws(() => resultsArtifact(1, [artifact('conformance-results-2')], [final('success')]), /last attempt/);
+  assert.throws(() => resultsArtifact(1, [artifact('conformance-results', true)], [final('success')]), /last attempt/);
+  // The weekly workflow gives the upload of its final job this name.
+  const workflow = await readFile(join(repositoryRoot, '.github/workflows/weekly.yml'), 'utf8');
+  const step = `      - name: ${uploadStep}\n        uses: actions/upload-artifact@`;
+  assert.equal(workflow.split(step).length, 2);
+  assert.ok(workflow.indexOf(step) > workflow.indexOf('\n  results:\n'));
 });

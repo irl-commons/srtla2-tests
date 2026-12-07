@@ -5,7 +5,7 @@ import { promisify } from 'node:util';
 import { gunzipSync } from 'node:zlib';
 import { checkCoverage } from '../src/coverage.ts';
 import type { ProfileCoverage } from '../src/coverage.ts';
-import { checkIdentity, idPattern } from '../src/profile.ts';
+import { checkIdentity, idPattern, runnerPattern } from '../src/profile.ts';
 import { formatLabels } from '../src/results.ts';
 import type { Results, RowLabel, TestsIdentity } from '../src/results.ts';
 import { verifyProfileTrials } from '../src/trials.ts';
@@ -18,6 +18,8 @@ export interface Declaration {
   commit: string;
   roles: Role[];
   imageTarget?: string;
+  // The Windows or macOS runner of a program that cannot run in the Linux container.
+  runner?: string;
 }
 
 export async function declaration(root: string, id: string): Promise<Declaration> {
@@ -28,7 +30,11 @@ export async function declaration(root: string, id: string): Promise<Declaration
     throw new Error(`Invalid program role in ${id}`);
   }
   for (const role of roles) checkIdentity(id, role, program.commit);
-  return { id, commit: program.commit, roles, imageTarget: program.image_target };
+  if (program.runner === undefined) return { id, commit: program.commit, roles, imageTarget: program.image_target };
+  if (typeof program.runner !== 'string' || !runnerPattern.test(program.runner) || program.image_target !== undefined) {
+    throw new Error(`Invalid runner in ${id}`);
+  }
+  return { id, commit: program.commit, roles, runner: program.runner };
 }
 
 interface BuildEntry {

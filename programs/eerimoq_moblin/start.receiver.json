@@ -1,0 +1,11 @@
+{
+  "argv": [
+    "{artifact_dir}/bin/moblin-srtla-server",
+    "{listen_port}",
+    "{endpoint_port}"
+  ],
+  "start_delay": 3,
+  "udp_bind": [
+    "{listen_port}"
+  ]
+}

@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { execFile, spawn, spawnSync } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { chown, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -10,6 +10,16 @@ import type { Profile } from './profile.ts';
 
 const cleanPath = '/usr/local/bin:/usr/bin:/bin';
 const logLimit = 1024 * 1024;
+const windows = process.platform === 'win32';
+const systemRoot = process.env.SystemRoot ?? 'C:\\Windows';
+const system32 = join(systemRoot, 'System32');
+
+// A fresh environment for the program. Winsock finds its providers through SystemRoot.
+export function programEnv(scratch: string): Record<string, string> {
+  return windows
+    ? { PATH: system32, SystemRoot: systemRoot, TEMP: scratch, TMP: scratch, USERPROFILE: scratch }
+    : { PATH: cleanPath, LANG: 'C.UTF-8', HOME: scratch, TMPDIR: scratch };
+}
 
 function expand(template: string, fields: Record<string, string>): string {
   return template.replace(/\{([a-z_]+)\}/g, (_match, field) => {
@@ -30,11 +40,14 @@ export async function startProgram(
   scratch: string,
   links: number,
 ): Promise<Program> {
+  const linkHosts = LINK_HOSTS.slice(0, links);
   const fields: Record<string, string> = {
     artifact_dir: profile.artifact_dir ?? '',
     host: HOST,
     link_a: LINK_HOSTS[0],
     link_b: LINK_HOSTS[1],
+    link_addrs: linkHosts.join(','),
+    link_lines: linkHosts.join('\n'),
     listen_port: String(wire.listenPort),
     endpoint_port: String(profile.srt_endpoint === 'internal' ? wire.inputPort : wire.endpointPort),
     input_port: String(wire.inputPort),
@@ -43,7 +56,7 @@ export async function startProgram(
   };
   let command: string[];
   let cwd = scratch;
-  const env: Record<string, string> = { PATH: cleanPath, LANG: 'C.UTF-8', HOME: scratch, TMPDIR: scratch };
+  const env = programEnv(scratch);
   if (profile.launcher && profile.start_profile && profile.artifact_dir) {
     const overrides = ['host', 'listen_port', 'input_port', 'endpoint_port', 'link_a', 'link_b'].flatMap(
       (key) => ['--set', `${key}=${fields[key]}`],
@@ -61,7 +74,7 @@ export async function startProgram(
     ];
   } else {
     if (!profile.files?.['links.txt']) {
-      await writeFile(fields.links_file, LINK_HOSTS.slice(0, links).join('\n') + '\n', { mode: 0o600 });
+      await writeFile(fields.links_file, fields.link_lines + '\n', { mode: 0o600 });
     }
     for (const [file, contents] of Object.entries(profile.files ?? {})) {
       if (!/^[\w.\-]+$/.test(file) || file === '.' || file === '..')
@@ -103,7 +116,9 @@ export async function startProgram(
     env,
     ...ownership,
     stdio: ['ignore', 'pipe', 'pipe'],
-    detached: true,
+    // Windows has no process groups to signal; the program is stopped as a process tree.
+    detached: !windows,
+    windowsHide: true,
   });
   const exit = new Promise<void>((resolve) => child.once('close', () => resolve()));
   let output = '';
@@ -115,6 +130,15 @@ export async function startProgram(
   }
   const signalGroup = (signal: NodeJS.Signals) => {
     if (!child.pid) return;
+    if (windows) {
+      if (child.exitCode !== null || child.signalCode !== null) return;
+      const tree = spawnSync(join(system32, 'taskkill.exe'), ['/pid', String(child.pid), '/t', '/f'], {
+        stdio: 'ignore',
+        windowsHide: true,
+      });
+      if (tree.status !== 0) child.kill(signal);
+      return;
+    }
     try {
       process.kill(-child.pid, signal);
     } catch (error) {
@@ -158,7 +182,31 @@ function inductionReply(request: Buffer): Buffer | undefined {
   return reply;
 }
 
+// The local UDP ports in the output of netstat -an: `udp4 0 0 *.5000 *.*` on macOS and
+// `UDP 0.0.0.0:5000 *:*` on Windows.
+export function netstatUdpPorts(table: string): Set<number> {
+  const ports = new Set<number>();
+  for (const line of table.split('\n')) {
+    const fields = line.trim().split(/\s+/);
+    if (!/^udp/i.test(fields[0] ?? '')) continue;
+    const local = fields.find((field, index) => index > 0 && /[.:]\d+$/.test(field));
+    if (local) ports.add(Number(/(\d+)$/.exec(local)![1]));
+  }
+  return ports;
+}
+
+function netstat(): Promise<string> {
+  const [command, args] = windows
+    ? [join(system32, 'netstat.exe'), ['-an', '-p', 'UDP']]
+    : ['/usr/sbin/netstat', ['-an', '-p', 'udp']];
+  return new Promise((resolve) => {
+    execFile(command, args, { encoding: 'utf8', windowsHide: true, timeout: 2000 }, (error, stdout) =>
+      resolve(error ? '' : stdout));
+  });
+}
+
 async function udpBound(port: number): Promise<boolean> {
+  if (process.platform !== 'linux') return netstatUdpPorts(await netstat()).has(port);
   const address = port.toString(16).padStart(4, '0').toUpperCase();
   for (const file of ['/proc/net/udp', '/proc/net/udp6']) {
     const table = await readFile(file, 'ascii').catch((error) => {

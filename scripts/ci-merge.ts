@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs';
-import { appendFile } from 'node:fs/promises';
+import { existsSync, readFileSync } from 'node:fs';
+import { appendFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { checkCoverage } from '../src/coverage.ts';
@@ -10,6 +10,7 @@ import { sha256 } from '../src/spec.ts';
 import { verifyProfileTrials, writeTrialDiagnostics } from '../src/trials.ts';
 import type { ProfileTrials } from '../src/trials.ts';
 import { declaration, plan } from './ci-plan.ts';
+import type { Declaration } from './ci-plan.ts';
 import { readChecked, remainingGroups, verifyProgramRows, writeWeeklyResults } from './ci-reuse.ts';
 
 async function verifyShard(
@@ -44,7 +45,9 @@ export async function mergeShards(packageRoot: string, shardRoot: string, output
   const rows: ResultRow[] = [];
   const labels: RowLabel[] = [];
   let identity: TestsIdentity | undefined;
-  for (const { shard, programs } of shards) {
+  for (const { shard, programs, runner } of shards) {
+    // A Windows or macOS shard comes from its own runner and may not be here.
+    if (runner && !existsSync(join(shardRoot, `shard-${shard}`, 'shard.json'))) continue;
     const { text } = await readChecked(join(shardRoot, `shard-${shard}`, 'shard.json'));
     const verified = await verifyShard(packageRoot, programs, text, identity);
     identity = verified.result.tests;
@@ -109,19 +112,41 @@ interface WorkflowJob {
   conclusion: string | null;
 }
 
+// The shard jobs that succeeded, as "Conformance shard N". A Windows or macOS shard also has its
+// runner in the job name, in brackets.
 export function successfulShardJobs(pages: { jobs: WorkflowJob[] }[]): string[] {
   const latest = new Map<string, WorkflowJob>();
   for (const { jobs } of pages) {
     for (const job of jobs) {
-      if (!/^Conformance shard [1-9]\d*$/.test(job.name)) continue;
-      const previous = latest.get(job.name);
+      const name = /^(Conformance shard [1-9]\d*)(?: \((?:windows|macos)-[a-z0-9-]+\))?$/.exec(job.name)?.[1];
+      if (!name) continue;
+      const previous = latest.get(name);
       if (
         !previous || job.run_attempt > previous.run_attempt ||
         (job.run_attempt === previous.run_attempt && job.id > previous.id)
-      ) latest.set(job.name, job);
+      ) latest.set(name, job);
     }
   }
-  return [...latest.values()].filter((job) => job.conclusion === 'success').map((job) => job.name).sort();
+  return [...latest].filter(([, job]) => job.conclusion === 'success').map(([name]) => name).sort();
+}
+
+// Which programs in the results ran on a Windows or macOS runner, and on which. Every other
+// program ran in the Linux container. The rows in results.json stay as they are.
+export function formatRunners(
+  identity: TestsIdentity, resultsSha256: string, rows: readonly ResultRow[], programs: readonly Declaration[],
+): string {
+  const tested = new Set(rows.map((row) => row.program));
+  const runners = Object.fromEntries(programs
+    .filter(({ id, runner }) => runner && tested.has(id))
+    .map(({ id, runner }) => [id, runner] as const)
+    .sort(([a], [b]) => (a < b ? -1 : 1)));
+  return JSON.stringify({ tests: identity, results_sha256: resultsSha256, runners }, null, 2) + '\n';
+}
+
+// The programs that a weekly run may leave without results and still succeed: those on a Windows
+// or macOS runner, whose compiler changes with the runner image.
+export async function optionalPrograms(packageRoot: string): Promise<string[]> {
+  return (await plan(packageRoot)).filter((group) => group.runner).flatMap((group) => group.programs);
 }
 
 export async function mergeWeekly(packageRoot: string, output: string, input: WeeklyInputs): Promise<string[]> {
@@ -155,6 +180,9 @@ export async function mergeWeekly(packageRoot: string, output: string, input: We
   const { digest } = await readChecked(output);
   await writeLabels(join(dirname(output), 'labels.json'), identity, digest, rows, labels);
   await writeTrialDiagnostics(dirname(output), identity, digest, trials);
+  const runners = formatRunners(identity, digest, rows, programs);
+  await writeFile(join(dirname(output), 'runners.json'), runners, { mode: 0o600 });
+  await writeFile(join(dirname(output), 'runners.json.sha256'), `${sha256(runners)}  runners.json\n`, { mode: 0o600 });
   return missing;
 }
 
@@ -173,9 +201,18 @@ if (import.meta.main) {
     const notRun = await mergeWeekly('programs', output, {
       identity, reused, reusedLabels, successfulJobs, packed: process.env,
     });
-    if (notRun.length && process.env.GITHUB_STEP_SUMMARY) {
-      await appendFile(process.env.GITHUB_STEP_SUMMARY, `Programs without verified results: ${notRun.join(', ')}\n`);
+    const optional = await optionalPrograms('programs');
+    const required = notRun.filter((id) => !optional.includes(id));
+    const skipped = notRun.filter((id) => optional.includes(id));
+    if (process.env.GITHUB_STEP_SUMMARY) {
+      const lines = [
+        ...(required.length ? [`Programs without verified results: ${required.join(', ')}`] : []),
+        ...(skipped.length ? [`Not run on their Windows or macOS runner: ${skipped.join(', ')}`] : []),
+      ];
+      if (lines.length) await appendFile(process.env.GITHUB_STEP_SUMMARY, lines.join('\n\n') + '\n');
     }
+    if (skipped.length) console.warn(`::warning::Not run on their Windows or macOS runner: ${skipped.join(', ')}`);
+    if (process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, `required_not_run=${JSON.stringify(required)}\n`);
   } else {
     await mergeShards('programs', shardRoot, output);
   }

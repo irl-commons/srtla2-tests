@@ -6,15 +6,41 @@ import {
   allowedCpus, loadRuntimeProfiles, startRuntime, verifyRuntimeReport, workerCpuSets, writeRuntimeReceipts,
 } from './ci-runtime.ts';
 import { formatResults, testsIdentity } from '../src/results.ts';
+import type { TestsIdentity } from '../src/results.ts';
 import { sha256 } from '../src/spec.ts';
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
 
-async function runShard(indexPath: string, output: string, expected: string[], receipts?: string): Promise<void> {
+// The identity of the tests that run here: this checkout, in the repository of the workflow.
+export function checkoutIdentity(): TestsIdentity {
   const testsCommit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim();
   if (process.env.GITHUB_SHA && process.env.GITHUB_SHA !== testsCommit)
     throw new Error('Test checkout commit mismatch');
-  const identity = testsIdentity(`https://github.com/${process.env.GITHUB_REPOSITORY}`, testsCommit);
+  return testsIdentity(`https://github.com/${process.env.GITHUB_REPOSITORY}`, testsCommit);
+}
+
+// Writes the verified reports of a shard's profiles as one file with its checksum.
+export async function writeShard(
+  output: string, identity: TestsIdentity, completed: Omit<ReturnType<typeof verifyRuntimeReport>, 'receipts'>[],
+): Promise<void> {
+  const coverage = completed
+    .map((item) => item.coverage)
+    .sort((a, b) => a.program.localeCompare(b.program, 'en') || a.role.localeCompare(b.role));
+  const results = JSON.parse(
+    formatResults(
+      identity,
+      completed.flatMap((item) => item.result.results),
+    ),
+  );
+  const labels = completed.flatMap((item) => item.labels);
+  const content = JSON.stringify({ result: results, labels, coverage, trials: completed.map((item) => item.trials) });
+  await mkdir(output, { recursive: true, mode: 0o700 });
+  await writeFile(join(output, 'shard.json'), content, { mode: 0o600 });
+  await writeFile(join(output, 'shard.json.sha256'), `${sha256(content)}  shard.json\n`, { mode: 0o600 });
+}
+
+async function runShard(indexPath: string, output: string, expected: string[], receipts?: string): Promise<void> {
+  const identity = checkoutIdentity();
   const profiles = await loadRuntimeProfiles(repo, indexPath, expected, identity, Boolean(receipts));
   const completed: ReturnType<typeof verifyRuntimeReport>[] = [];
   profiles.sort((left, right) => Number(right.role === 'sender') - Number(left.role === 'sender'));
@@ -37,20 +63,7 @@ async function runShard(indexPath: string, output: string, expected: string[], r
   }
   const workers = await Promise.allSettled(cpuSets.map(worker));
   for (const worker of workers) if (worker.status === 'rejected') throw worker.reason;
-  const coverage = completed
-    .map((item) => item.coverage)
-    .sort((a, b) => a.program.localeCompare(b.program, 'en') || a.role.localeCompare(b.role));
-  const results = JSON.parse(
-    formatResults(
-      identity,
-      completed.flatMap((item) => item.result.results),
-    ),
-  );
-  const labels = completed.flatMap((item) => item.labels);
-  const content = JSON.stringify({ result: results, labels, coverage, trials: completed.map((item) => item.trials) });
-  await mkdir(output, { recursive: true, mode: 0o700 });
-  await writeFile(join(output, 'shard.json'), content, { mode: 0o600 });
-  await writeFile(join(output, 'shard.json.sha256'), `${sha256(content)}  shard.json\n`, { mode: 0o600 });
+  await writeShard(output, identity, completed);
 }
 
 if (import.meta.main) {

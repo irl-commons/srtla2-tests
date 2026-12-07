@@ -1,0 +1,11 @@
+{
+  "argv": [
+    "{artifact_dir}/bin/srtla_rec.exe",
+    "{listen_port}",
+    "{host}",
+    "{endpoint_port}"
+  ],
+  "udp_bind": [
+    "{listen_port}"
+  ]
+}
