@@ -262,7 +262,9 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=100" --paginate --slurp \
             | node scripts/ci-merge.ts --weekly results.json
       - run: sha256sum --check results.json.sha256 reuse.json.sha256 labels.json.sha256 trials.json.sha256 runners.json.sha256
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+      # scripts/ci-reuse-source.ts looks for this step by its name.
+      - name: Upload the verified results
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: ${{ github.run_attempt == 1 && 'conformance-results' || format('conformance-results-{0}', github.run_attempt) }}
           path: |

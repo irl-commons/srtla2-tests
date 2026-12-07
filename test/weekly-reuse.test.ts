@@ -9,6 +9,7 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 import { mergeWeekly, optionalPrograms, packWeeklyShard, successfulShardJobs } from '../scripts/ci-merge.ts';
 import { declaration, plan } from '../scripts/ci-plan.ts';
 import { importLabels, importRows, readChecked, remainingGroups, reuseKeys } from '../scripts/ci-reuse.ts';
+import { resultsArtifact, uploadStep } from '../scripts/ci-reuse-source.ts';
 import { testsIdentity } from '../src/results.ts';
 import type { ResultRow } from '../src/results.ts';
 import { sha256 } from '../src/spec.ts';
@@ -353,4 +354,38 @@ test('the reuse key of a Windows or macOS program follows its own build inputs',
   } finally {
     await rm(root, { force: true, recursive: true });
   }
+});
+
+test('reuse takes the results only from the last attempt, and only if the final job uploaded them', async () => {
+  const artifact = (name: string, expired = false) => ({ name, expired });
+  const final = (conclusion: string | null, name = 'results') => ({
+    name,
+    steps: [{ name: 'Merge the verified result files', conclusion: 'success' }, { name: uploadStep, conclusion }],
+  });
+  const shard = { name: 'Conformance shard 6 (windows-2025)', steps: [{ name: uploadStep, conclusion: 'success' }] };
+  const receipts = artifact('conformance-receipts-6-1');
+  assert.equal(resultsArtifact(1, [receipts, artifact('conformance-results')], [shard, final('success')]), 'conformance-results');
+  assert.equal(
+    resultsArtifact(2, [artifact('conformance-results'), artifact('conformance-results-2')], [final('success')]),
+    'conformance-results-2',
+  );
+  // The final job was cancelled, failed before its upload or never ran. An artifact of that
+  // name is then not its own.
+  for (const jobs of [[final('cancelled')], [final('failure')], [final('skipped')], [final(null)], [shard], []]) {
+    assert.throws(() => resultsArtifact(1, [artifact('conformance-results')], jobs), /did not upload/);
+  }
+  assert.throws(() => resultsArtifact(1, [artifact('conformance-results')], [final('success'), final('success')]), /did not upload/);
+  assert.throws(
+    () => resultsArtifact(1, [artifact('conformance-results')], [{ name: 'results', steps: [...final('success').steps, ...final('success').steps] }]),
+    /did not upload/,
+  );
+  // A later attempt without results does not fall back to an earlier attempt's artifact.
+  assert.throws(() => resultsArtifact(2, [artifact('conformance-results')], [final('success')]), /last attempt/);
+  assert.throws(() => resultsArtifact(1, [artifact('conformance-results-2')], [final('success')]), /last attempt/);
+  assert.throws(() => resultsArtifact(1, [artifact('conformance-results', true)], [final('success')]), /last attempt/);
+  // The weekly workflow gives the upload of its final job this name.
+  const workflow = await readFile(join(repositoryRoot, '.github/workflows/weekly.yml'), 'utf8');
+  const step = `      - name: ${uploadStep}\n        uses: actions/upload-artifact@`;
+  assert.equal(workflow.split(step).length, 2);
+  assert.ok(workflow.indexOf(step) > workflow.indexOf('\n  results:\n'));
 });
