@@ -65,6 +65,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 100
     continue-on-error: true
+    outputs:
+      # True only when a lookup in this job found the entry under the exact key.
+      in_cache: ${{ steps.cached.outputs.cache-hit == 'true' || steps.confirm.outputs.cache-hit == 'true' }}
     steps:
       - id: cached
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -88,6 +91,14 @@ jobs:
         with:
           path: ${{ runner.temp }}/srtla-gst-image.tar
           key: ${{ needs.plan.outputs.gst_cache_key }}
+      # The save step can end without an error and without an entry.
+      - if: steps.cached.outputs.cache-hit != 'true'
+        id: confirm
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/srtla-gst-image.tar
+          key: ${{ needs.plan.outputs.gst_cache_key }}
+          lookup-only: true
 
   conformance:
     needs: [plan, gst-image]
@@ -164,7 +175,9 @@ jobs:
   # container, the separate user and the closed network of the Linux shards. See programs/native.md.
   native:
     needs: [plan, gst-image]
-    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.has_native == 'true' }}
+    # Without the runtime image in the cache these jobs do not start, and their programs are
+    # listed as not run: a program here could otherwise save an entry under that key.
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.has_native == 'true' && needs.gst-image.outputs.in_cache == 'true' }}
     name: Conformance shard ${{ matrix.shard }} (${{ matrix.runner }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 150

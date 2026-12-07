@@ -74,6 +74,15 @@ test('a program that names a Windows or macOS runner gets its own shard after th
   // image is in the cache, and the final job replaces a results artifact uploaded before it.
   assert.ok(jobText('native').startsWith('    needs: [plan, gst-image]\n'));
   assert.ok(jobText('gst-image').includes("needs.plan.outputs.has_native == 'true'"));
+  // They start only if a lookup in the image job found the entry, also after a save.
+  assert.ok(jobText('native').includes("&& needs.gst-image.outputs.in_cache == 'true' }}\n"));
+  assert.ok(jobText('gst-image').includes(
+    "      in_cache: ${{ steps.cached.outputs.cache-hit == 'true' || steps.confirm.outputs.cache-hit == 'true' }}\n",
+  ));
+  const lookups = jobText('gst-image').split('        uses: actions/cache/restore@').slice(1);
+  assert.equal(lookups.length, 2);
+  assert.ok(lookups.every((step) => step.includes('          key: ${{ needs.plan.outputs.gst_cache_key }}\n          lookup-only: true\n')));
+  assert.ok(jobText('gst-image').indexOf('        id: confirm\n') > jobText('gst-image').indexOf('actions/cache/save@'));
   assert.ok(jobText('results').includes('\n          overwrite: true\n'));
   assert.ok(!jobText('native').includes('overwrite:') && !jobText('conformance').includes('overwrite:'));
 });
