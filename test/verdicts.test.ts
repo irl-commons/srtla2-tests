@@ -99,22 +99,38 @@ test('REG-09 silence fails only while the same-link KEEPALIVE control is answere
 });
 
 for (const [seconds, rule] of [[4, 'TMO-01'], [10, 'TMO-05']] as const) {
-  test(`${rule} distinguishes an unobservable REG1 state from an unverified setup`, async () => {
+  test(`${rule} sets the REG1-only case aside when the receiver did not register the REG1 address`, async () => {
     const name = `rx-new-reg1-${seconds}s`;
     const control: Record<string, readonly Answer[]> = {
-      ...examples[name].controlAnswers, 'immediate-data': [], 'confirmed-control-join': [['a', '9202']],
+      ...examples[name].controlAnswers, 'immediate-data': [], 'pending-keepalive': [],
+      'confirmed-control-join': [['a', '9202']],
       'confirmed-control-data': [['endpoint', srtPacket(800).toString('hex')]],
     };
     const outcome = await replayWithControl(name, {}, control);
-    assert.equal(outcome.status, 'not testable');
+    assert.equal(outcome.status, 'not applicable', outcome.detail);
     const profile = { name: 'BELABOX_srtla', role: 'receiver', commit: '37862da3d0c13b46956efd3f88877053293d97d6' } as const;
     const rows = rowsFor(profile, [
       { case: name, rules: [rule], rounds: Array(3).fill(outcome) },
       { case: `rx-new-reg2-${seconds}s`, rules: [rule], rounds: Array(3).fill({ status: 'passed', detail: '' }) },
     ], '2026-12-04');
-    assert.equal(rows[0].verdict, 'inconclusive');
+    assert.equal(rows[0].verdict, 'pass');
     control['confirmed-control-data'] = [];
     assert.equal((await replayWithControl(name, {}, control)).status, 'inconclusive');
+  });
+
+  test(`${rule} keeps the REG1-only case untestable when the REG1 address may be a link`, async () => {
+    const name = `rx-new-reg1-${seconds}s`;
+    const base: Record<string, readonly Answer[]> = {
+      ...examples[name].controlAnswers, 'immediate-data': [], 'pending-keepalive': [],
+      'confirmed-control-join': [['a', '9202']],
+      'confirmed-control-data': [['endpoint', srtPacket(800).toString('hex')]],
+    };
+    const probe = Buffer.from(vectors['keepalive-timestamp']);
+    probe.writeBigUInt64BE(BigInt(1_850_000_000_000 - 20000), 2);
+    const answered = { ...base, 'pending-keepalive': [['a', probe.toString('hex')]] as Answer[] };
+    assert.equal((await replayWithControl(name, {}, answered)).status, 'not testable');
+    const late = { ...base, 'confirmed-control-join': [['a', '9202'], ['endpoint', srtPacket(703).toString('hex')]] as Answer[] };
+    assert.equal((await replayWithControl(name, {}, late)).status, 'not testable');
   });
 
   test(`${rule} allows a later membership witness without shifting the probe across its floor`, async () => {
@@ -180,11 +196,11 @@ test('a malformed link ACK does not establish a TMO registration witness', async
   const name = 'rx-new-reg1-4s';
   const control: Record<string, readonly Answer[]> = {
     ...examples[name].controlAnswers, 'immediate-data': [], 'confirmed-control-join': [['a', '9202']],
-    'confirmed-control-data': [['a', '9100000100000320aa']],
+    'confirmed-control-data': [['a', '9100000100000320aa']], 'pending-keepalive': [],
   };
   assert.equal((await replayWithControl(name, {}, control)).status, 'inconclusive');
   control['confirmed-control-data'] = [['a', '9100000000000320']];
-  assert.equal((await replayWithControl(name, {}, control)).status, 'not testable');
+  assert.equal((await replayWithControl(name, {}, control)).status, 'not applicable');
 });
 
 test('TMO-03 includes the initial endpoint read in the first KEEPALIVE gap', async () => {

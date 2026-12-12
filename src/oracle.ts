@@ -50,6 +50,10 @@ export interface Transport {
   interrupt?(seconds: number): Promise<void>;
   // Resolves once every datagram sent so far has left the harness.
   flush?(): Promise<void>;
+  // One read window during which `tick` runs at its start and then every `every` seconds.
+  readPulsed?(step: string, seconds: number, every: number, tick: () => void): Promise<Packet[]>;
+  // One read window that ends `linger` seconds after `done` first holds for what has arrived, or after `seconds`.
+  readUntil?(step: string, seconds: number, done: (packets: readonly Packet[]) => boolean, linger: number): Promise<Packet[]>;
 }
 
 interface SendEvent {
@@ -147,6 +151,35 @@ export class Script {
     const at_seconds = this.transport.elapsed();
     const packets = await this.transport.read(step, seconds);
     this.trace.push({ action: 'read', step, at_seconds, window_seconds: seconds, packets });
+    return packets;
+  }
+
+  // Reads one window while it sends a datagram on a link at the start and then every `every` seconds.
+  // A replay without timing sends one datagram and reads the window.
+  async readPulsed(step: string, seconds: number, link: string, next: () => Buffer, every = 0.5): Promise<Packet[]> {
+    const at_seconds = this.transport.elapsed();
+    const tick = () => this.send(link, next());
+    let packets: Packet[];
+    if (this.transport.readPulsed) packets = await this.transport.readPulsed(step, seconds, every, tick);
+    else {
+      tick();
+      packets = await this.transport.read(step, seconds);
+    }
+    this.trace.push({ action: 'read', step, at_seconds, window_seconds: seconds, packets });
+    return packets;
+  }
+
+  // Reads one window that ends `linger` seconds after `done` first holds, or after `seconds`.
+  // A replay without timing reads the whole window.
+  async readUntil(
+    step: string, seconds: number, done: (packets: readonly Packet[]) => boolean, linger: number,
+  ): Promise<Packet[]> {
+    const at_seconds = this.transport.elapsed();
+    const packets = this.transport.readUntil
+      ? await this.transport.readUntil(step, seconds, done, linger)
+      : await this.transport.read(step, seconds);
+    const window_seconds = Number((this.transport.elapsed() - at_seconds).toFixed(3));
+    this.trace.push({ action: 'read', step, at_seconds, window_seconds, packets });
     return packets;
   }
 
