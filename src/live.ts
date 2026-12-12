@@ -101,7 +101,7 @@ async function trial(test: Case, profile: Profile, control?: Outcome): Promise<O
   if (!profile.launcher) await checkBinary(profile);
   const scratch = await mkdtemp(join(tmpdir(), 'srtla-trial-'));
   try {
-    const wire = await Loopback.open(test.role, links);
+    const wire = await Loopback.open(test.role, links, profile.srt_session);
     try {
       const program = await startProgram(profile, wire, scratch, links);
       const running = () => program.child.exitCode === null && program.child.signalCode === null;
