@@ -21,6 +21,8 @@ export interface Profile {
   links?: 1 | 2;
   srt_input?: 'internal';
   srt_endpoint?: 'internal';
+  // The receiver accepts SRT data only on a connection it accepted; open one per group.
+  srt_session?: { streamid: string; latency_ms?: number };
   start_delay?: number;
   ready_log_contains?: string;
   udp_bind?: string[];
@@ -79,6 +81,18 @@ function validate(profile: Profile): void {
   checkIdentity(profile.name, profile.role, profile.commit);
   if (profile.links !== undefined && profile.links !== 1 && profile.links !== 2) {
     throw new Error('Launch profile must have one or two links');
+  }
+  const session = profile.srt_session;
+  if (
+    session !== undefined &&
+    (profile.role !== 'receiver' ||
+      profile.srt_endpoint !== 'internal' ||
+      typeof session.streamid !== 'string' ||
+      !/^[\x21-\x7e]{1,512}$/.test(session.streamid) ||
+      (session.latency_ms !== undefined &&
+        (!Number.isInteger(session.latency_ms) || session.latency_ms < 0 || session.latency_ms > 0xffff)))
+  ) {
+    throw new Error('Invalid SRT session settings');
   }
   const startup = profile.start_delay ?? 1;
   if (!Number.isFinite(startup) || startup < 0.45 || startup > 5)

@@ -5,6 +5,8 @@ import { performance } from 'node:perf_hooks';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Inconclusive } from './oracle.ts';
 import type { Transport } from './oracle.ts';
+import { SrtSession } from './srt-session.ts';
+import type { SessionOptions } from './srt-session.ts';
 import { Packet } from './wire.ts';
 import type { Peer, Role } from './wire.ts';
 
@@ -51,6 +53,7 @@ export class Loopback implements Transport {
   private captureBytes = 0;
   private capturePackets = 0;
   private error: Inconclusive | undefined;
+  session: SrtSession | undefined;
   listenPort = 0;
   inputPort = 0;
   endpointPort = 0;
@@ -59,8 +62,9 @@ export class Loopback implements Transport {
     this.role = role;
   }
 
-  static async open(role: Role, links: number): Promise<Loopback> {
+  static async open(role: Role, links: number, session?: SessionOptions): Promise<Loopback> {
     const wire = new Loopback(role);
+    if (role === 'receiver' && session) wire.session = new SrtSession(session);
     try {
       if (role === 'receiver') {
         for (const link of LINK_NAMES.slice(0, links)) await wire.addSocket(link);
@@ -121,6 +125,7 @@ export class Loopback implements Transport {
     const peer: Peer = [source.address, source.port];
     const name = link === 'wire' ? this.route(peer) : link;
     this.peers.set(name, peer);
+    if (this.session?.incoming(name, data)) return;
     this.inbox.push({ link: name, data, peer, received });
   }
 
@@ -138,42 +143,51 @@ export class Loopback implements Transport {
     const knownPeer = this.peers.get(link);
     this.outgoing = this.outgoing
       .then(async () => {
-        let socket: Socket | undefined;
-        let target: Peer | undefined;
-        if (this.role === 'receiver') {
-          socket = this.sockets.get(link);
-          if (!socket && /^extra-\d+$/.test(link)) socket = await this.addSocket(link);
-          if (!socket && /^ip-path-[1-8]$/.test(link)) {
-            socket = await this.addSocket(link, `127.0.0.${Number(link.slice(8)) + 3}`);
-          }
-          // One source address each, so a receiver's limit per source IP address (SEC-06)
-          // cannot stand in for the group and link limits these links probe.
-          if (!socket && /^host-(?:\d|1[0-6])$/.test(link)) {
-            socket = await this.addSocket(link, `127.0.0.${Number(link.slice(5)) + 20}`);
-          }
-          // Many ports on one address, as behind a NAT, for the burst of the SEC-06 case.
-          if (!socket && /^burst-(?:\d|[1-5]\d|6[0-3])$/.test(link)) socket = await this.addSocket(link, '127.0.0.40');
-          target = link === 'endpoint' ? (peer ?? knownPeer) : [HOST, this.listenPort];
-        } else if (link === 'endpoint') {
-          socket = this.sockets.get(link);
-          target = [HOST, this.inputPort];
-        } else if (link === 'alternate') {
-          socket = this.sockets.get(link) ?? (await this.addSocket(link));
-          target = peer ?? undefined;
-        } else {
-          socket = this.sockets.get('wire');
-          target = peer ?? knownPeer;
-        }
-        if (!socket || !target || !target[0].startsWith('127.')) {
-          throw new Inconclusive('No IPv4 loopback peer', 'transport_error');
-        }
-        await new Promise<void>((resolve, reject) => {
-          socket!.send(data, target![1], target![0], (error) => (error ? reject(error) : resolve()));
-        });
+        const session = this.session;
+        const payload = session
+          ? await session.outgoing(link, data, (path, request) => this.transmit(path, request, null, undefined))
+          : data;
+        await this.transmit(link, payload, peer, knownPeer);
       })
       .catch((error) => {
         this.error ??= error instanceof Inconclusive ? error : new Inconclusive('Loopback send failed', 'transport_error');
       });
+  }
+
+  private async transmit(link: string, data: Buffer, peer: Peer | null, knownPeer: Peer | undefined): Promise<void> {
+    knownPeer ??= this.peers.get(link);
+    let socket: Socket | undefined;
+    let target: Peer | undefined;
+    if (this.role === 'receiver') {
+      socket = this.sockets.get(link);
+      if (!socket && /^extra-\d+$/.test(link)) socket = await this.addSocket(link);
+      if (!socket && /^ip-path-[1-8]$/.test(link)) {
+        socket = await this.addSocket(link, `127.0.0.${Number(link.slice(8)) + 3}`);
+      }
+      // One source address each, so a receiver's limit per source IP address (SEC-06)
+      // cannot stand in for the group and link limits these links probe.
+      if (!socket && /^host-(?:\d|1[0-6])$/.test(link)) {
+        socket = await this.addSocket(link, `127.0.0.${Number(link.slice(5)) + 20}`);
+      }
+      // Many ports on one address, as behind a NAT, for the burst of the SEC-06 case.
+      if (!socket && /^burst-(?:\d|[1-5]\d|6[0-3])$/.test(link)) socket = await this.addSocket(link, '127.0.0.40');
+      target = link === 'endpoint' ? (peer ?? knownPeer) : [HOST, this.listenPort];
+    } else if (link === 'endpoint') {
+      socket = this.sockets.get(link);
+      target = [HOST, this.inputPort];
+    } else if (link === 'alternate') {
+      socket = this.sockets.get(link) ?? (await this.addSocket(link));
+      target = peer ?? undefined;
+    } else {
+      socket = this.sockets.get('wire');
+      target = peer ?? knownPeer;
+    }
+    if (!socket || !target || !target[0].startsWith('127.')) {
+      throw new Inconclusive('No IPv4 loopback peer', 'transport_error');
+    }
+    await new Promise<void>((resolve, reject) => {
+      socket!.send(data, target![1], target![0], (error) => (error ? reject(error) : resolve()));
+    });
   }
 
   async read(_step: string, seconds: number): Promise<Packet[]> {
