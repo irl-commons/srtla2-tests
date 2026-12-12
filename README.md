@@ -1,8 +1,8 @@
 # SRTLA2 conformance tests
 
-This suite checks observable sender and receiver behavior against the frozen SRTLA2 rules in `spec/`. Freeze v5.4 adds the rules on probing before REG1, a limit per source address, the length of answers and KEEPALIVE of any length. It starts a fresh process for each trial, uses IPv4 loopback, and sends synthetic SRT and SRTLA2 datagrams.
+This suite checks observable sender and receiver behavior against the frozen SRTLA2 rules in `spec/`. Freeze v5.4 added the rules on probing before REG1, a limit per source address, the length of answers and KEEPALIVE of any length. Freeze v5.5 removes causes of inconclusive rows that lay with the harness. It starts a fresh process for each trial, uses IPv4 loopback, and sends synthetic SRT and SRTLA2 datagrams.
 
-The current suite freeze is v5.4. [MISMATCHES.md](MISMATCHES.md) lists every verdict change since the first freeze.
+The current suite freeze is v5.5. [MISMATCHES.md](MISMATCHES.md) lists every verdict change since the first freeze.
 
 SRTLA was created by the [BELABOX project](https://github.com/BELABOX/srtla).
 
@@ -58,8 +58,8 @@ The weekly artifact also includes `runners.json` and its checksum. It names the 
 
 - SEC-06 leaves the numbers of the limit to the receiver, so `rx-reg-burst` gives no verdict. It sends REG2 for unknown groups from 64 ports of one address, 250 per second for 8 seconds, and one more from the first port after a 15-second pause, and records how many got an answer. The rate is the burst the suite sends, not a limit it requires. IPv6 limits are not tested.
 - ACK-01 and ACK-05 cannot show how repeats are counted if the receiver sends no batch to inspect. Such rows are labelled `blocked` when ACK-02 failed. Checking ordering requires more than one observed ACK entry.
-- KA-02 attributes a same-link reply with the probe timestamp or a quiet no-stimulus control. Unsolicited traffic can make an untagged reply untestable. Silence fails KA-02 only when the receiver answered a same-link REG2, sent with the probe, with REG3 within 2 s. Without that control it stays inconclusive. REG-09 uses the same reading, with a stamped KEEPALIVE as the same-link control.
-- TMO-01 and TMO-05 need a forwarding or link ACK witness to test membership after REG1 alone. A path observable only after REG2 makes the REG1-only case untestable. The TMO-05 cases cover the registration floor.
+- KA-02 attributes a same-link reply with the probe timestamp or a quiet no-stimulus control. Both windows carry SRT data on the link every half second, so that a receiver that sends KEEPALIVE only to quiet links stays quiet. Unsolicited traffic can make an untagged reply untestable. Silence fails KA-02 only when the receiver answered a same-link REG2, sent with the probe, with REG3 within 2 s. Without that control it stays inconclusive. REG-09 uses the same reading, with a stamped KEEPALIVE as the same-link control.
+- TMO-01 and TMO-05 need a forwarding or link ACK witness to test membership after REG1 alone. A receiver that registers only at REG2 makes the REG1-only cases `not applicable`: data right after REG1 gets no witness, a KEEPALIVE with a time stamp there gets no answer, and data after REG2 is forwarded. A late witness for the data after REG1, or an answer to that KEEPALIVE, keeps them untestable. A receiver that registers the address of the REG1 but answers and forwards nothing from it until REG2 can't be told apart from one that registers at REG2. The TMO-05 cases cover the registration floor.
 - TMO-03 looks up the group after a 16-second observation with KEEPALIVE refreshes. This covers a ten-second expiry with a five-second cleanup interval. Longer cleanup intervals can escape that window. A return datagram padded with zero bytes counts as a return path there; DATA-06 judges the padding.
 - The TMO-01 sibling cases answer from the SRT endpoint after each sibling probe, so that a receiver that ends groups with a silent endpoint keeps its sibling link.
 - TMO-05 also asks about the group: a REG2 for it 9.6 seconds after registration, answered with REG_NGP, fails the rule.
