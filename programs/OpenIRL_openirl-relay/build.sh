@@ -18,3 +18,4 @@ PKG_CONFIG_PATH=/work/srt/lib/pkgconfig:/work/srt/lib64/pkgconfig cmake -S . -B 
     -DFETCHCONTENT_SOURCE_DIR_HTTPLIB=/work/httplib
 cmake --build /work/cmake --parallel "$JOBS" --target relay
 install_binary /work/cmake/relay bin/relay
+install -D -m 755 /recipes/OpenIRL_openirl-relay/start-relay.mjs /out/bin/start-relay

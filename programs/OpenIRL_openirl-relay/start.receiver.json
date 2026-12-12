@@ -1,10 +1,14 @@
 {
   "argv": [
-    "{artifact_dir}/bin/relay",
-    "-c",
-    "{scratch}/relay.toml"
+    "{artifact_dir}/bin/start-relay",
+    "{scratch}/relay.toml",
+    "{scratch}/relay.db",
+    "live_conformance"
   ],
   "srt_endpoint": "internal",
+  "srt_session": {
+    "streamid": "live_conformance"
+  },
   "start_delay": 2,
   "files": {
     "relay.toml": "[server.srt]\ningest_port = {endpoint_port}\negress_port = 14001\n\n[server.srtla]\ningest_port = {listen_port}\n\n[api]\nbind = \"127.0.0.1\"\nport = 18081\n\n[public]\nbind = \"127.0.0.1\"\nport = 18080\n\n[database]\npath = \"{scratch}/relay.db\"\n\n[plugins]\ndir = \"{scratch}/plugins\"\n\n[log]\nlevel = \"warn\"\n"
