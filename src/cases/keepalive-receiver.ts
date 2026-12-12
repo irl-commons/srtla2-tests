@@ -1,7 +1,7 @@
 import type { Case, Script, Trace } from '../oracle.ts';
 import { NotTestable, require } from '../oracle.ts';
 import type { Packet, Vectors } from '../wire.ts';
-import { KEEPALIVE, REG2, REG3, keepaliveResponse, select, shortResponse } from '../wire.ts';
+import { KEEPALIVE, REG2, REG3, keepaliveResponse, select, shortResponse, srtPacket } from '../wire.ts';
 import {
   all,
   describe,
@@ -20,6 +20,16 @@ const ATTRIBUTION_WINDOW = 3;
 // (TMO-07). The suite allows two seconds, and only while the receiver answers another packet on the
 // same link in that time.
 export const SILENCE = 2;
+// SRT data on the link every half second in both KA-02 windows. Some receivers send KEEPALIVE of their
+// own on a link that has been silent for about a second; traffic on it keeps them from doing so, so that
+// an answer without a time stamp can be attributed.
+const BUSY_EVERY = 0.5;
+const BUSY_FIRST = 3000;
+
+function busy(): () => Buffer {
+  let sequence = BUSY_FIRST;
+  return () => srtPacket(sequence++);
+}
 const KEEPALIVE_FORMS = [
   'keepalive-bare',
   'keepalive-timestamp',
@@ -118,7 +128,7 @@ async function rxKaIdle(s: Script, vectors: Vectors) {
   const [, group] = await registerForTest(s, vectors, REG2, { sameAddress: true });
   // The same REG2 as the trial's same-link control, so that traffic it causes is not credited to the probe.
   s.send('a', group);
-  await s.read('keepalive-idle', ATTRIBUTION_WINDOW);
+  await s.readPulsed('keepalive-idle', ATTRIBUTION_WINDOW, 'a', busy(), BUSY_EVERY);
 }
 
 // A KEEPALIVE of any length, with any payload, can answer a KEEPALIVE (KA-02).
@@ -145,7 +155,7 @@ async function rxKaAttribution(form: string, stamped: boolean, s: Script, vector
   await s.flush();
   const sent = s.transport.elapsed();
   s.send('a', group);
-  const window = await s.read('probe', ATTRIBUTION_WINDOW);
+  const window = await s.readPulsed('probe', ATTRIBUTION_WINDOW, 'a', busy(), BUSY_EVERY);
   const replies = select(window, KEEPALIVE, 'a').filter((p) => validWitness(p.data, vectors));
   const tagged = stamped && replies.find((p) => p.data.subarray(0, 10).equals(probe.subarray(0, 10)));
   const witness = tagged || (quiet ? replies[0] : undefined);

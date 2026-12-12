@@ -129,3 +129,35 @@ The weekly run of `1e0413b` left 60 rows inconclusive. Its trial detail sorted t
 - **Rules:** A KEEPALIVE is its type and a payload of any length. KA-02: "A receiver MUST answer each KEEPALIVE that arrives on a registered link, on that link." KA-03: "The answer to a KEEPALIVE SHOULD start with all bytes of that KEEPALIVE." KA-04: "A sender MUST recognize a KEEPALIVE of any length as a KEEPALIVE."
 - **Frozen:** The suite took a KEEPALIVE of 2, 10 or 38 bytes, or 32 bytes of zero padding, as a KEEPALIVE. `rx-keepalive-echo` compared the first ten bytes.
 - **Revised:** Any datagram of at least 2 bytes with the KEEPALIVE type is a KEEPALIVE. The specification's vectors cover the forms in use, so the suite builds KEEPALIVEs of 3, 11, 100 and 1400 bytes: the type, a time stamp where there is room, then a fixed pattern. They run in new cases beside the existing forms: `rx-ka-keepalive-len3`, `-len11`, `-len100` and `-len1400` (KA-02), `tx-keepalive-len3`, `-len11`, `-len100` and `-len1400` (KA-04, observation), and the 3, 100 and 1400-byte forms in `rx-sibling-keepalive-len*` (TMO-01), `tx-live-keepalive-len*` (KA-06) and `tx-filter-keepalive-len*` (DATA-05). KA-02 takes a KEEPALIVE with any payload as an answer, so a 38-byte answer without the statistics' magic number counts too. `rx-keepalive-echo` now asks for all bytes of the KEEPALIVE at the start of the answer, and the new case `rx-keepalive-payload` asks the same for 11, 100 and 1400 bytes. Each form with a time stamp carries one of its own, as in `rx-answer-length`, and a KEEPALIVE that keeps it answers that request, wherever it arrives. Forms without a time stamp go out twice. Both cases listen in a quiet window of 3 seconds before the requests and another after them. If the receiver sent KEEPALIVE in neither, a KEEPALIVE without the stamp of any request, in the window of a request, also counts as its answer: for a stamped form only if no answer kept its stamp. Such a wrong answer fails only when it is confirmed, by both sends of a form without a time stamp, or by a second stamped form with only such answers. Otherwise it counts as no answer. If the receiver sends KEEPALIVE on its own, forms without a time stamp are not judged. The 3-byte form has no time stamp, so KA-03 judges it nowhere. Bytes after the copy are judged under SEC-07.
+
+## v5.5 · Rows that the harness left open
+
+The weekly run of `ee25807` left rows inconclusive for reasons that lay with the harness rather than the programs. Some receivers send KEEPALIVE of their own on a quiet link, some senders give up some time after all their links failed, and most receivers register a link only at REG2. This freeze removes those causes. Verdicts still come only from packets.
+
+### v5.5-01 · TMO-01 and TMO-05 · A receiver that registers at REG2
+
+- **Rules:** TMO-01: "A receiver MUST NOT remove a link for silence while … in the first 4 seconds after the link was registered." TMO-05 is the same with 10 seconds. A receiver registers a link when it accepts REG2 on it, and can already register the address that a REG1 came from. The draft says the TMO rules begin when a link is registered.
+- **Reason:** The REG1-only cases `rx-new-reg1-4s` and `rx-new-reg1-10s` apply only to a receiver that registers the address of the REG1. For every receiver that registers at REG2, they were `not testable`, so TMO-01 and TMO-05 read `not observable` although every other case of the rules passed.
+- **Frozen:** The control sent data right after REG1, then REG2 and more data. Data that got a witness only after REG2 made the case `not testable`.
+- **Revised:** Between the data after REG1 and the REG2, the control sends a KEEPALIVE with a time stamp of its own on the address of the REG1 and listens for 1 second. If that data got no witness, the KEEPALIVE got no answer that kept its stamp, and the data after REG2 was forwarded or acknowledged, the receiver did not register the address of the REG1, and the case is `not applicable`. The other cases of the rule then decide the row. The case stays `not testable` if the KEEPALIVE was answered, or if any of the data sent right after REG1 shows up late, in either window after it. A receiver that registers the address of the REG1 but answers and forwards nothing from it until REG2 is not told apart by this control. Such a receiver would break DATA-02 and KA-02 for that link.
+
+### v5.5-02 · KA-02 · Traffic beside the probe
+
+- **Rule:** "A receiver MUST answer each KEEPALIVE that arrives on a registered link, on that link."
+- **Reason:** Some receivers send a KEEPALIVE of their own on a link from which nothing has arrived for about a second. In the 3-second windows of the KA-02 cases, such a KEEPALIVE can't be told apart from an answer without a time stamp, so the forms without one were `not testable` for those receivers.
+- **Frozen:** The no-stimulus control and the probe window left the link quiet apart from the REG2 of the same-link control.
+- **Revised:** In both windows, the harness sends an SRT data packet on the link at the start and every half second after it. A receiver that sends KEEPALIVE only to quiet links then sends none, and a KEEPALIVE without a time stamp in the probe window answers the probe as before. A receiver that still sends KEEPALIVE of its own in the control leaves those forms `not testable`, as before.
+
+### v5.5-03 · REG-18 · Evidence before an exit
+
+- **Rule:** "A sender whose links are all dead SHOULD send REG2 with its group ID before it sends REG1."
+- **Reason:** `tx-recovery-reg2-first` judged the first registration attempt after all links went silent, but read for 16 seconds. A sender that gives up 10 seconds after its last link failed exited inside that window, and the case was set aside as `not exercised`, after the attempt it judges had arrived.
+- **Frozen:** No KEEPALIVE in the whole window after the first attempt, and a program exit anywhere in the window made the case inconclusive.
+- **Revised:** The evidence is the first attempt and the 4 seconds after it, in which no KEEPALIVE may come. A program exit after those 4 seconds no longer undoes the verdict.
+
+### v5.5-04 · REG-02 · The offer before a sender gives up
+
+- **Rule:** "A sender MUST ignore a REG2 from the receiver unless bytes 2 to 129 are a Sender ID that it sent for its current attempt to create a group …"
+- **Reason:** `tx-confirmed-attempt-never-sent` kept all links silent for 12 seconds before it offered a REG2 with a Sender ID the sender never sent. A sender that gives up 10 seconds after its last link failed exited before the offer could be judged.
+- **Frozen:** The offer went out after 12 seconds of silence.
+- **Revised:** The offer goes out one second after the first REG2 with the stored group, and after 12 seconds at the latest. The rest of the case is unchanged. The observation `tx-confirmed-attempt-current-id` (REG-15) shares the case and changes the same way.

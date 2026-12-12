@@ -76,6 +76,8 @@ const SCENARIO_7 = 'closed-path';
 const NEVER_SENT = false;
 const NEVER_SENT_2 = true;
 const INTERRUPT = 1.5;
+const RECOVERY_WATCH = 4;
+const STORED_GROUP_LINGER = 1;
 
 async function txReg1Length(s: Script, vectors: Vectors) {
   await reg1(s, vectors);
@@ -196,8 +198,11 @@ async function txRecoveryOrder({ rule }: { rule: string }, s: Script, vectors: V
     iterable(traffic).map(([_, p]) => p),
   ), { setup: true });
   const [started, initial] = attempts[0];
+  // The evidence ends four seconds after the first attempt. A sender may give up after that, as BELABOX
+  // does ten seconds after its last link failed, without undoing the verdict.
+  const watched = add(started, RECOVERY_WATCH);
   const continued = iterable(traffic).filter(
-    ([at, p]) => at >= started && equal(wireType(p.data), KEEPALIVE),
+    ([at, p]) => at >= started && at <= watched && equal(wireType(p.data), KEEPALIVE),
   );
   require(started >= add(lost, 1) &&
     started <= add(lost, 12) &&
@@ -205,6 +210,7 @@ async function txRecoveryOrder({ rule }: { rule: string }, s: Script, vectors: V
     recovery_seconds: round(subtract(started, lost), 3),
     heartbeats: packetShape(iterable(continued).map(([_, p]) => p)),
   }, { setup: true });
+  s.settle(watched);
   initial.rules.add(rule);
   require(equal(initial.data, group), 'REG2 with the current group first in all-link recovery', packetShape(
     [initial],
@@ -520,7 +526,11 @@ async function unsentId(s: Script) {
 
 async function txStoredGroup({ neverSent }: { neverSent: boolean }, s: Script, vectors: Vectors) {
   const [group, _] = await txConfirmedLinks(s, vectors);
-  const traffic = await s.read('silence', 12);
+  // The offer goes out a second after the first rejoin with the stored group, at the latest after 12 seconds
+  // of silence. A sender may give up once all its links have failed for a while, as BELABOX does after ten
+  // seconds, before an offer sent later could be judged.
+  const traffic = await s.readUntil('silence', 12, (packets) =>
+    regPackets(packets, REG2).some((p) => equal(p.data, group)), STORED_GROUP_LINGER);
   const retry = firstMatch(
     reversed(regPackets(traffic, REG2)).filter((p) => equal(p.data, group)),
     null,
