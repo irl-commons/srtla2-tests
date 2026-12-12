@@ -1,7 +1,8 @@
 import type { Case, Script } from '../oracle.ts';
-import { NotTestable, require } from '../oracle.ts';
+import { NotApplicable, NotTestable, require } from '../oracle.ts';
 import type { Packet, Peer, Vectors } from '../wire.ts';
 import {
+  KEEPALIVE,
   LINK_ACK,
   REG1,
   REG2,
@@ -56,6 +57,7 @@ const LIMIT_2 = 10;
 const AGE = 3.6;
 const MEMBERSHIP_WINDOW = 0.85;
 const REGISTRATION_DATA_WINDOW = 1.25;
+const PENDING_KEEPALIVE_WINDOW = 1;
 const AGE_2 = 9.6;
 const FORM = 'keepalive-bare';
 const SILENT = false;
@@ -199,6 +201,17 @@ function ackWitness(data: Buffer, sequences: number[]): boolean {
   return entries.every((seq) => seq < 0x80000000) && entries.some((seq) => sequences.includes(seq));
 }
 
+// Forwarded copies of the ten probe packets from `start` on, or a link ACK on the link that names one.
+function membershipWitnesses(traffic: readonly Packet[], link: string, start: number, endpointOnly = false): Packet[] {
+  const sequences = array(range(start, add(start, 10)));
+  const payloads = new Set(iterable(sequences).map((seq) => srtPacket(seq)));
+  return iterable(traffic).filter(
+    (p) =>
+      (equal(p.link, 'endpoint') && has(payloads, p.data)) ||
+      (!endpointOnly && p.link === link && ackWitness(p.data, sequences)),
+  );
+}
+
 async function dataProbe(s: Script, link: string, step: string, start: number, {
   rule, window = MEMBERSHIP_WINDOW, endpointOnly = false,
 }: DataProbeOptions = {}) {
@@ -208,11 +221,7 @@ async function dataProbe(s: Script, link: string, step: string, start: number, {
     s.send(link, srtPacket(seq));
   }
   const traffic = await s.read(step, window);
-  const witnesses = iterable(traffic).filter(
-    (p) =>
-      (equal(p.link, 'endpoint') && has(payloads, p.data)) ||
-      (!endpointOnly && p.link === link && ackWitness(p.data, sequences)),
-  );
+  const witnesses = membershipWitnesses(traffic, link, start, endpointOnly);
   if (rule) {
     for (const p of iterable(witnesses)) {
       p.rules.add(rule);
@@ -256,15 +265,34 @@ async function rejoinControl(s: Script, group: Buffer) {
   return false;
 }
 
+// A receiver registers a link when it accepts REG2, and may already register the address of the REG1.
+// The REG1-only cases apply only to a receiver that does. Data right after REG1 shows that it did. If
+// that data gets no witness, the receiver is asked twice more before the case is set aside as not
+// applicable: a KEEPALIVE with a time stamp on the address of the REG1 must stay unanswered, and the
+// data sent right after REG1 must not show up late, while data after REG2 does.
 async function rxReg1MembershipControl(s: Script, vectors: Vectors) {
   const [, group] = await registerForTest(s, vectors, REG1);
   if (await dataProbe(s, 'a', 'immediate-data', 700, { window: REGISTRATION_DATA_WINDOW })) return;
 
+  const probe = Buffer.from(vectors['keepalive-timestamp']);
+  probe.writeBigUInt64BE(BigInt(s.wallMillis(-20000)), 2);
+  s.send('a', probe);
+  const pending = await s.read('pending-keepalive', PENDING_KEEPALIVE_WINDOW);
+  const answered = select(pending, KEEPALIVE, 'a').filter((p) => p.data.subarray(0, 10).equals(probe.subarray(0, 10)));
+
   s.send('a', group);
-  expectShort(await s.read('confirmed-control-join', 1.2), 'a', REG3, [], { setup: true });
+  const join = await s.read('confirmed-control-join', 1.2);
+  expectShort(join, 'a', REG3, [], { setup: true });
   require(await dataProbe(s, 'a', 'confirmed-control-data', 800, { window: REGISTRATION_DATA_WINDOW }),
     'a forwarding or link ACK witness after REG2', [], { setup: true });
-  throw new NotTestable('The data path is observable after REG2, but the REG1-only control gives no membership witness');
+  const late = membershipWitnesses(
+    [...pending, ...join, ...(s.trace.findLast((e) => e.action === 'read')?.packets ?? [])], 'a', 700,
+  );
+  if (answered.length || late.length) {
+    throw new NotTestable('The data path is observable after REG2, but the REG1-only control gives no membership witness');
+  }
+  throw new NotApplicable('The receiver did not register the address of the REG1: data right after it got no witness, ' +
+    'a KEEPALIVE there got no answer, and data after REG2 was forwarded');
 }
 
 async function rxRegistrationFloor(

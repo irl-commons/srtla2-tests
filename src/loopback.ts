@@ -204,6 +204,30 @@ export class Loopback implements Transport {
     await this.outgoing;
   }
 
+  async readPulsed(step: string, seconds: number, every: number, tick: () => void): Promise<Packet[]> {
+    const end = this.elapsed() + seconds;
+    while (this.elapsed() < end) {
+      tick();
+      await delay(Math.max(0, Math.round(Math.min(every, end - this.elapsed()) * 1000)));
+    }
+    return this.read(step, 0);
+  }
+
+  async readUntil(
+    step: string, seconds: number, done: (packets: readonly Packet[]) => boolean, linger: number,
+  ): Promise<Packet[]> {
+    let end = this.elapsed() + seconds;
+    let held = false;
+    while (this.elapsed() < end) {
+      await delay(Math.max(0, Math.round(Math.min(0.1, end - this.elapsed()) * 1000)));
+      if (!held && done(this.inbox.map(({ link, data, peer, received }) => new Packet(link, data, received, peer)))) {
+        held = true;
+        end = Math.min(end, this.elapsed() + linger);
+      }
+    }
+    return this.read(step, 0);
+  }
+
   // Sender trials only: with the listening socket closed, the kernel answers the sender's
   // datagrams with ICMP port unreachable, as when the far end of a path goes away for a moment.
   async interrupt(seconds: number): Promise<void> {
