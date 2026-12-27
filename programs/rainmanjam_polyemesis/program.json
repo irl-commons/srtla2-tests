@@ -4,7 +4,7 @@
     "receiver"
   ],
   "source": "https://github.com/rainmanjam/polyemesis",
-  "commit": "5618b3ba63279e79bab457d774b1581ab8162cd2",
+  "commit": "ea5cd44bbc20d0d75574d460b4868915c36534b0",
   "licence": "MIT",
   "image_target": "go",
   "toolchain": {
@@ -18,8 +18,8 @@
     }
   ],
   "source_locks": {
-    "go.mod": "497d377761c66bca81630599fd69378a38efc20714cade4050093fd3cd491203",
-    "go.sum": "b062832b9a568f550a2b5c1d6e16b0309e2d9c2269cdac247071805d43081f88"
+    "go.mod": "96fdb1a2c59d8361393ebca54ce14169c7461cb79328ce6857500ddd4e6cf61f",
+    "go.sum": "9f8e6218269e74b3997ad77dbad6e2675364d942cf2aa031f28491799e930013"
   },
   "profiles": {
     "receiver": {

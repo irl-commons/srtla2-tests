@@ -4,7 +4,7 @@
     "receiver"
   ],
   "source": "https://github.com/CERALIVE/srtla",
-  "commit": "e6b5b7f215813b6191bbf531e7a752c30bc4c2b7",
+  "commit": "1672d65907be355331339b6ed5efde2bd4d4419a",
   "licence": "AGPL-3.0-or-later",
   "image_target": "base",
   "toolchain": {

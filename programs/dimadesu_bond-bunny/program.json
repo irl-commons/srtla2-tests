@@ -4,7 +4,7 @@
     "sender"
   ],
   "source": "https://github.com/dimadesu/bond-bunny",
-  "commit": "3c0671dbcc585753d3b5f5fdfb4c150eebb65430",
+  "commit": "52e441595990712c3c668b38c27b797caf3337ce",
   "licence": "AGPL-3.0-only AND AGPL-3.0-or-later",
   "image_target": "base",
   "toolchain": {
