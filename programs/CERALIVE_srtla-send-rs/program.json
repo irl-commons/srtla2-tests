@@ -4,7 +4,7 @@
     "sender"
   ],
   "source": "https://github.com/CERALIVE/srtla-send-rs",
-  "commit": "c8d5df937894eff38731f12eb8827e168db961d7",
+  "commit": "ca92f0cf3ddbdd154d90faab53501abcec0f878a",
   "licence": "MIT",
   "image_target": "rust",
   "toolchain": {
@@ -13,7 +13,7 @@
   },
   "patches": [],
   "source_locks": {
-    "Cargo.lock": "51bedf213473a9312eb6f08d74ba2e7e36c86b03cca928ae899c733af414aba8",
+    "Cargo.lock": "058cc141fa7fa3d8418b7fab28c8306f98c0867d13e8c2676727e3a416d1e0aa",
     "rust-toolchain.toml": "b9111814385df374f8d6253ed296ea284131b8c4ca2ef18d51974f97b79e4796"
   },
   "profiles": {

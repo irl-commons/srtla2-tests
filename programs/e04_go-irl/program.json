@@ -4,7 +4,7 @@
     "receiver"
   ],
   "source": "https://github.com/e04/go-irl",
-  "commit": "a0cbb260f66f08c23d672c5cd1d69a3ac560e053",
+  "commit": "b4220a8bff63983c474afface19d2ab360ea7711",
   "licence": "AGPL-3.0-or-later",
   "image_target": "go",
   "toolchain": {
@@ -18,8 +18,8 @@
     }
   ],
   "source_locks": {
-    "go.mod": "14bc7e3d123334aacbe5c770255c8d8ed4dec941b4c354bb8066615e6a6c5236",
-    "go.sum": "b72e50d844ad5a50a7aa7722377ebfabd7e7203a0977cd8ca9ceeff57fb24880"
+    "go.mod": "d7492d7f40e19db7a489a8a5a1c8ac074ac3253036664aae45629dd3a1addd54",
+    "go.sum": "47d09f77a1214b744be165bcc34b7dce753e302ac8ea6d2385169ad59949325b"
   },
   "profiles": {
     "receiver": {

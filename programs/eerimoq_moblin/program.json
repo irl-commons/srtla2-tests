@@ -5,7 +5,7 @@
     "sender"
   ],
   "source": "https://github.com/eerimoq/moblin",
-  "commit": "88799ee3549e1ee5b0c5421c31c55718bfb5d06d",
+  "commit": "d7460406c1c9ee0f437585469c5dc42e323f81f0",
   "licence": "MIT",
   "runner": "macos-26",
   "toolchain": {
@@ -17,7 +17,7 @@
   ],
   "patches": [],
   "source_locks": {
-    "Common/Various/CommonUtils.swift": "faef6775d9327cd60e9f06e9fb30ac7435b00fe8184f72ce8f9f684741f6f619",
+    "Common/Various/CommonUtils.swift": "55a162c041af36f1a2998dca9759fc4fdcd8aad3a173d19336a69f97bfee691b",
     "Moblin/Various/Network/NetworkUtils.swift": "6bf184b24e96d09fa6707591175281eb873a443abdfc8c1e1216d9f70c7cb582",
     "Moblin/Various/Utils/Utils.swift": "4f520087bc1d6c138534833aee2db720455c02d1502f4b50ecab0461d0dace80"
   },

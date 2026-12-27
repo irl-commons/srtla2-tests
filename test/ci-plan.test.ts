@@ -90,7 +90,7 @@ test('a program that names a Windows or macOS runner gets its own shard after th
 test('a recipe may name only a hosted Windows or macOS runner, and no image with it', async () => {
   const root = await mkdtemp(join(tmpdir(), 'srtla-runner-'));
   const id = 'eerimoq_moblin';
-  const recipe = { commit: '88799ee3549e1ee5b0c5421c31c55718bfb5d06d', profiles: { receiver: {} } };
+  const recipe = { commit: 'd7460406c1c9ee0f437585469c5dc42e323f81f0', profiles: { receiver: {} } };
   const write = (extra: object) => writeFile(join(root, id, 'program.json'), JSON.stringify({ ...recipe, ...extra }));
   try {
     await mkdir(join(root, id));

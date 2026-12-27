@@ -1,0 +1,12 @@
+--- /dev/null
++++ b/internal/core/VERSION
+@@ -0,0 +1 @@
++f3d4b760cb873cef6573b2a1beec19bf774294af
+--- /dev/null
++++ b/internal/servers/hls/hls.min.js
+@@ -0,0 +1 @@
++/* HLS is disabled in this receiver profile. */
+--- /dev/null
++++ b/internal/ui/build/index.html
+@@ -0,0 +1 @@
++<!doctype html><html><head></head><body>The web UI is disabled in this receiver profile.</body></html>

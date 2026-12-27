@@ -25,7 +25,7 @@ const pins = {
   'e04_go-srtla': '8a3b55ba562891ddc6d272cb015e136035bbffc8',
 };
 // A program that runs on a macOS runner, for the tests that add it to the fixtures.
-const native = { id: 'eerimoq_moblin', commit: '88799ee3549e1ee5b0c5421c31c55718bfb5d06d', runner: 'macos-26' };
+const native = { id: 'eerimoq_moblin', commit: 'd7460406c1c9ee0f437585469c5dc42e323f81f0', runner: 'macos-26' };
 const commits: Record<string, string> = { ...pins, [native.id]: native.commit };
 const cases = suite.filter((item) => item.role === 'receiver');
 const coverage = Object.fromEntries(cases.map(({ name }) => [name, 3]));

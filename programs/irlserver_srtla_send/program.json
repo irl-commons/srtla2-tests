@@ -4,7 +4,7 @@
     "sender"
   ],
   "source": "https://github.com/irlserver/srtla_send",
-  "commit": "9d67175499b85eb38037df116838f1116d1cf95a",
+  "commit": "2474ac4f031ccd7d707b04efe261385ba029eb2f",
   "licence": "MIT",
   "image_target": "rust",
   "toolchain": {
@@ -13,7 +13,7 @@
   },
   "patches": [],
   "source_locks": {
-    "Cargo.lock": "721edbc4fdadcec6a417a362f993f2df91bd4ee84c14da09300b6527fe04a8d7"
+    "Cargo.lock": "132c0e66deadd0aae53d95670bcb0510d989f966a2d3fd4ce896410b704d0e2a"
   },
   "profiles": {
     "sender": {
