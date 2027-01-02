@@ -1,4 +1,4 @@
-import { ngpReaction } from './registration-probe.ts';
+import { ngpReaction, regErrReaction } from './registration-probe.ts';
 import type { Case, Script } from '../oracle.ts';
 import { require } from '../oracle.ts';
 import type { Packet, Vectors } from '../wire.ts';
@@ -97,6 +97,20 @@ export const cases: readonly Case[] = [
     rules: ['FMT-03'],
     links: 1,
     play: (s, vectors) => ngpReaction(s, vectors, true),
+  },
+  {
+    name: 'tx-regerr-bare-reaction',
+    role: 'sender',
+    rules: ['FMT-03'],
+    links: 1,
+    play: (s, vectors) => regErrReaction(s, vectors, false),
+  },
+  {
+    name: 'tx-regerr-padded-reaction',
+    role: 'sender',
+    rules: ['FMT-03'],
+    links: 1,
+    play: (s, vectors) => regErrReaction(s, vectors, true),
   },
   {
     name: 'tx-observe-reg-nak',

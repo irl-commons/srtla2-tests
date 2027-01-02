@@ -227,10 +227,13 @@ export interface ProgramExit {
   step: string | null;
 }
 
-// What a comparison arm saw after its stimulus: the first REG1 and its delay, or none.
+// What a comparison arm saw after its stimulus: the first REG1 and its delay, or none. The REG_ERR arms keep
+// no delay, but whether a KEEPALIVE came and whether the sender accepted a REG2 after the refusal.
 export interface Reaction {
   kind: 'REG1' | 'none';
   delay_seconds?: number;
+  keepalive?: boolean;
+  accepts_reg2?: boolean;
 }
 
 // What a measured observation counted in one trial (see Case.measured).
