@@ -10,14 +10,26 @@ import type { SessionOptions } from './srt-session.ts';
 import { Packet } from './wire.ts';
 import type { Peer, Role } from './wire.ts';
 
+export type AddressFamily = 'ipv4' | 'ipv6' | 'mixed';
+
 export const HOST = '127.0.0.1';
 export const LINK_HOSTS = ['127.0.0.2', '127.0.0.3'] as const;
+export const HOST_V6 = '::1';
+export const LINK_HOSTS_V6 = ['::2', '::3'] as const;
 const LINK_NAMES = ['a', 'b'] as const;
 const MAX_CAPTURE_BYTES = 2 * 1024 * 1024;
 const MAX_CAPTURE_PACKETS = 4096;
 
+export function isLoopbackAddress(address: string): boolean {
+  const lower = address.toLowerCase();
+  if (lower.startsWith('127.') || lower.startsWith('::ffff:127.')) return true;
+  return lower === '::1' || lower === '::2' || lower === '::3';
+}
+
 async function bind(address: string, port = 0): Promise<Socket> {
-  const socket = createSocket('udp4');
+  const socket = address.includes(':')
+    ? createSocket({ type: 'udp6', ipv6Only: true })
+    : createSocket('udp4');
   socket.bind(port, address);
   try {
     await once(socket, 'listening');
@@ -28,11 +40,27 @@ async function bind(address: string, port = 0): Promise<Socket> {
   }
 }
 
-async function freePort(): Promise<number> {
-  const socket = await bind(HOST);
+async function freePort(address = HOST): Promise<number> {
+  const socket = await bind(address);
   const { port } = socket.address();
   await new Promise<void>((resolve) => socket.close(resolve));
   return port;
+}
+
+async function freeDualPort(): Promise<number> {
+  for (let attempt = 0; attempt < 32; attempt++) {
+    const v4 = await bind(HOST);
+    const { port } = v4.address();
+    try {
+      const v6 = await bind(HOST_V6, port);
+      await new Promise<void>((resolve) => v6.close(resolve));
+      await new Promise<void>((resolve) => v4.close(resolve));
+      return port;
+    } catch {
+      await new Promise<void>((resolve) => v4.close(resolve));
+    }
+  }
+  throw new Inconclusive('Could not allocate a shared IPv4/IPv6 loopback port', 'transport_error');
 }
 
 interface Datagram {
@@ -44,6 +72,7 @@ interface Datagram {
 
 export class Loopback implements Transport {
   private readonly role: Role;
+  readonly family: AddressFamily;
   private readonly start = performance.now() / 1000;
   private readonly sockets = new Map<string, Socket>();
   private readonly peers = new Map<string, Peer>();
@@ -58,23 +87,41 @@ export class Loopback implements Transport {
   inputPort = 0;
   endpointPort = 0;
 
-  private constructor(role: Role) {
+  private constructor(role: Role, family: AddressFamily) {
     this.role = role;
+    this.family = family;
   }
 
-  static async open(role: Role, links: number, session?: SessionOptions): Promise<Loopback> {
-    const wire = new Loopback(role);
+  static async open(
+    role: Role,
+    links: number,
+    session?: SessionOptions,
+    family: AddressFamily = 'ipv4',
+  ): Promise<Loopback> {
+    const wire = new Loopback(role, family);
     if (role === 'receiver' && session) wire.session = new SrtSession(session);
+    const primaryHost = family === 'ipv6' ? HOST_V6 : HOST;
     try {
       if (role === 'receiver') {
-        for (const link of LINK_NAMES.slice(0, links)) await wire.addSocket(link);
-        wire.listenPort = await freePort();
+        if (family === 'mixed') {
+          await wire.addSocket('a', HOST);
+          if (links > 1) await wire.addSocket('b', HOST_V6);
+          wire.listenPort = await freeDualPort();
+        } else {
+          for (const link of LINK_NAMES.slice(0, links)) await wire.addSocket(link, primaryHost);
+          wire.listenPort = await freePort(primaryHost);
+        }
+      } else if (family === 'mixed') {
+        const port = await freeDualPort();
+        await wire.addSocket('wire', HOST, port);
+        await wire.addSocket('wire6', HOST_V6, port);
+        wire.listenPort = port;
       } else {
-        wire.listenPort = (await wire.addSocket('wire')).address().port;
+        wire.listenPort = (await wire.addSocket('wire', primaryHost)).address().port;
       }
-      wire.endpointPort = (await wire.addSocket('endpoint')).address().port;
+      wire.endpointPort = (await wire.addSocket('endpoint', primaryHost)).address().port;
       do {
-        wire.inputPort = await freePort();
+        wire.inputPort = await freePort(primaryHost);
       } while (wire.inputPort === wire.listenPort);
       return wire;
     } catch (error) {
@@ -96,12 +143,24 @@ export class Loopback implements Transport {
   }
 
   private route(peer: Peer): string {
-    const known = LINK_HOSTS.findIndex((host) => host === peer[0]);
-    const key = known >= 0 ? peer[0] : peer.join(':');
+    const lower = peer[0].toLowerCase();
+    const expectedHosts: readonly string[] =
+      this.family === 'ipv6'
+        ? LINK_HOSTS_V6
+        : this.family === 'mixed'
+          ? [LINK_HOSTS[0], LINK_HOSTS_V6[0]]
+          : LINK_HOSTS;
+    const known = expectedHosts.findIndex((host) => host === lower);
+    const key = known >= 0 ? lower : peer.join(':');
     const seen = this.senderPaths.get(key);
     if (seen) return seen;
     const used = new Set(this.senderPaths.values());
-    const preferred = LINK_NAMES[known];
+    const preferred =
+      this.family === 'mixed' && known < 0
+        ? lower.includes(':')
+          ? 'b'
+          : 'a'
+        : LINK_NAMES[known];
     const label =
       preferred && !used.has(preferred)
         ? preferred
@@ -118,12 +177,12 @@ export class Loopback implements Transport {
       this.error ??= new Inconclusive('Trial capture limit reached', 'capture_limit');
       return;
     }
-    if (!source.address.startsWith('127.')) {
-      this.error ??= new Inconclusive('Packet source outside IPv4 loopback', 'transport_error');
+    if (!isLoopbackAddress(source.address)) {
+      this.error ??= new Inconclusive('Packet source outside loopback', 'transport_error');
       return;
     }
     const peer: Peer = [source.address, source.port];
-    const name = link === 'wire' ? this.route(peer) : link;
+    const name = link === 'wire' || link === 'wire6' ? this.route(peer) : link;
     this.peers.set(name, peer);
     if (this.session?.incoming(name, data)) return;
     this.inbox.push({ link: name, data, peer, received });
@@ -158,9 +217,10 @@ export class Loopback implements Transport {
     knownPeer ??= this.peers.get(link);
     let socket: Socket | undefined;
     let target: Peer | undefined;
+    const primaryHost = this.family === 'ipv6' ? HOST_V6 : HOST;
     if (this.role === 'receiver') {
       socket = this.sockets.get(link);
-      if (!socket && /^extra-\d+$/.test(link)) socket = await this.addSocket(link);
+      if (!socket && /^extra-\d+$/.test(link)) socket = await this.addSocket(link, primaryHost);
       if (!socket && /^ip-path-[1-8]$/.test(link)) {
         socket = await this.addSocket(link, `127.0.0.${Number(link.slice(8)) + 3}`);
       }
@@ -171,19 +231,24 @@ export class Loopback implements Transport {
       }
       // Many ports on one address, as behind a NAT, for the burst of the SEC-06 case.
       if (!socket && /^burst-(?:\d|[1-5]\d|6[0-3])$/.test(link)) socket = await this.addSocket(link, '127.0.0.40');
-      target = link === 'endpoint' ? (peer ?? knownPeer) : [HOST, this.listenPort];
+      const socketHost = this.family === 'mixed' && link === 'b' ? HOST_V6 : primaryHost;
+      target = link === 'endpoint' ? (peer ?? knownPeer) : [socketHost, this.listenPort];
     } else if (link === 'endpoint') {
       socket = this.sockets.get(link);
-      target = [HOST, this.inputPort];
+      target = [primaryHost, this.inputPort];
     } else if (link === 'alternate') {
-      socket = this.sockets.get(link) ?? (await this.addSocket(link));
+      const altHost = peer?.[0].includes(':') ? HOST_V6 : primaryHost;
+      socket = this.sockets.get(link) ?? (await this.addSocket(link, altHost));
       target = peer ?? undefined;
     } else {
-      socket = this.sockets.get('wire');
       target = peer ?? knownPeer;
+      socket =
+        this.family === 'mixed' && target?.[0].includes(':')
+          ? this.sockets.get('wire6')
+          : this.sockets.get('wire');
     }
-    if (!socket || !target || !target[0].startsWith('127.')) {
-      throw new Inconclusive('No IPv4 loopback peer', 'transport_error');
+    if (!socket || !target || !isLoopbackAddress(target[0])) {
+      throw new Inconclusive('No loopback peer', 'transport_error');
     }
     await new Promise<void>((resolve, reject) => {
       socket!.send(data, target![1], target![0], (error) => (error ? reject(error) : resolve()));
@@ -233,13 +298,17 @@ export class Loopback implements Transport {
   async interrupt(seconds: number): Promise<void> {
     if (this.role !== 'sender') throw new Error('Only a sender trial can interrupt its listening socket');
     await this.outgoing;
-    const socket = this.sockets.get('wire')!;
-    const { address, port } = socket.address();
-    this.sockets.delete('wire');
-    await new Promise<void>((resolve) => socket.close(resolve));
+    const keys = ['wire', 'wire6'].filter((key) => this.sockets.has(key));
+    const saved = keys.map((key) => {
+      const socket = this.sockets.get(key)!;
+      const { address, port } = socket.address();
+      this.sockets.delete(key);
+      return { key, socket, address, port };
+    });
+    await Promise.all(saved.map(({ socket }) => new Promise<void>((resolve) => socket.close(resolve))));
     await delay(Math.round(seconds * 1000));
     try {
-      await this.addSocket('wire', address, port);
+      for (const { key, address, port } of saved) await this.addSocket(key, address, port);
     } catch {
       this.error ??= new Inconclusive('Could not reopen the listening socket', 'transport_error');
     }
@@ -247,8 +316,10 @@ export class Loopback implements Transport {
 
   async close(): Promise<void> {
     await this.outgoing;
+    const sockets = [...this.sockets.values()];
+    this.sockets.clear();
     await Promise.all(
-      [...this.sockets.values()].map((socket) => new Promise<void>((resolve) => socket.close(resolve))),
+      sockets.map((socket) => new Promise<void>((resolve) => socket.close(resolve))),
     );
   }
 }

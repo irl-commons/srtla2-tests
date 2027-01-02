@@ -15,7 +15,7 @@ export interface ProfileCoverage extends ProfileKey {
 
 export function checkRuleRows(
   { program, role }: ProfileKey,
-  start: Pick<Profile, 'srt_endpoint' | 'srt_input'>,
+  start: Pick<Profile, 'srt_endpoint' | 'srt_input' | 'address_families'>,
   rows: readonly ResultRow[],
 ): void {
   const applicable = suite.filter(

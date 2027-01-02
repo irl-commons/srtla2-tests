@@ -3,6 +3,7 @@ import { createReadStream } from 'node:fs';
 import { access, readFile, realpath } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { basename, dirname, isAbsolute, relative, resolve } from 'node:path';
+import type { AddressFamily } from './loopback.ts';
 import type { Role } from './wire.ts';
 
 export interface Profile {
@@ -19,6 +20,7 @@ export interface Profile {
   launcher?: string;
   start_profile?: string;
   links?: 1 | 2;
+  address_families?: AddressFamily[];
   srt_input?: 'internal';
   srt_endpoint?: 'internal';
   // The receiver accepts SRT data only on a connection it accepted; open one per group.
@@ -81,6 +83,17 @@ function validate(profile: Profile): void {
   checkIdentity(profile.name, profile.role, profile.commit);
   if (profile.links !== undefined && profile.links !== 1 && profile.links !== 2) {
     throw new Error('Launch profile must have one or two links');
+  }
+  if (profile.address_families !== undefined) {
+    const allowed = new Set<AddressFamily>(['ipv4', 'ipv6', 'mixed']);
+    if (
+      !Array.isArray(profile.address_families) ||
+      !profile.address_families.length ||
+      new Set(profile.address_families).size !== profile.address_families.length ||
+      profile.address_families.some((family) => !allowed.has(family))
+    ) {
+      throw new Error('Invalid address_families setting');
+    }
   }
   const session = profile.srt_session;
   if (

@@ -140,18 +140,20 @@ export function labelsFor(
 }
 
 export function rowsFor(
-  profile: Pick<Profile, 'name' | 'role' | 'commit'> & Partial<Pick<Profile, 'srt_endpoint' | 'srt_input'>>,
+  profile: Pick<Profile, 'name' | 'role' | 'commit'> &
+    Partial<Pick<Profile, 'srt_endpoint' | 'srt_input' | 'address_families'>>,
   cases: readonly CaseRuns[],
   date: string,
 ): ResultRow[] {
   checkIdentity(profile.name, profile.role, profile.commit);
   const byRule = new Map<string, Verdict[]>();
   for (const test of cases) {
+    const listed = suite.find((item) => item.name === test.case);
+    if (listed && !caseApplies(listed, profile)) continue;
     for (const rule of test.rules) {
       if (!requirements.has(rule)) throw new Error(`Unknown rule ${rule}`);
       // A rule whose every applicable case found its condition absent keeps an inconclusive row.
-      const listed = suite.find((item) => item.name === test.case);
-      if ((!test.observe || listed?.measured) && (!listed || caseApplies(listed, profile)) && !byRule.has(rule)) {
+      if ((!test.observe || listed?.measured) && !byRule.has(rule)) {
         byRule.set(rule, []);
       }
       const verdict = caseVerdict(test, rule);

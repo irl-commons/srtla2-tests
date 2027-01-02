@@ -4,7 +4,7 @@ import { chown, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { setTimeout as delay } from 'node:timers/promises';
-import { HOST, LINK_HOSTS, Loopback } from './loopback.ts';
+import { HOST, HOST_V6, LINK_HOSTS, LINK_HOSTS_V6, Loopback } from './loopback.ts';
 import { Inconclusive } from './oracle.ts';
 import type { Profile } from './profile.ts';
 
@@ -40,12 +40,21 @@ export async function startProgram(
   scratch: string,
   links: number,
 ): Promise<Program> {
-  const linkHosts = LINK_HOSTS.slice(0, links);
+  const familyLinks: readonly string[] =
+    wire.family === 'ipv6'
+      ? LINK_HOSTS_V6
+      : wire.family === 'mixed'
+        ? [LINK_HOSTS[0], LINK_HOSTS_V6[0]]
+        : LINK_HOSTS;
+  const linkHosts = familyLinks.slice(0, links);
   const fields: Record<string, string> = {
     artifact_dir: profile.artifact_dir ?? '',
-    host: HOST,
-    link_a: LINK_HOSTS[0],
-    link_b: LINK_HOSTS[1],
+    host: wire.family === 'ipv6' ? HOST_V6 : HOST,
+    host_v6: HOST_V6,
+    link_a: familyLinks[0],
+    link_b: familyLinks[1],
+    link_a_v6: LINK_HOSTS_V6[0],
+    link_b_v6: LINK_HOSTS_V6[1],
     link_addrs: linkHosts.join(','),
     link_lines: linkHosts.join('\n'),
     listen_port: String(wire.listenPort),

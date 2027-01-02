@@ -100,8 +100,13 @@ export function reactionVerdict(bare: Outcome, padded: Outcome): Outcome {
 // A case gives a results row if it judges, or if it is an observation whose counts the row carries (SEC-06).
 export const givesRow = (test: Pick<Case, 'observe' | 'measured'>): boolean => !test.observe || test.measured === true;
 
-export function caseApplies(test: Case, start: Pick<Profile, 'srt_endpoint' | 'srt_input'>): boolean {
-  return !test.external || (start.srt_endpoint !== 'internal' && start.srt_input !== 'internal');
+export function caseApplies(
+  test: Case,
+  start: Pick<Profile, 'srt_endpoint' | 'srt_input' | 'address_families'>,
+): boolean {
+  if (test.external && (start.srt_endpoint === 'internal' || start.srt_input === 'internal')) return false;
+  const supported = start.address_families ?? ['ipv4'];
+  return supported.includes(test.family ?? 'ipv4');
 }
 
 export function paddingVerdict(bare: Status, padded: Status): Status {

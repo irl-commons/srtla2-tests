@@ -1,6 +1,6 @@
 # SRTLA2 conformance tests
 
-This suite checks observable sender and receiver behavior against the frozen SRTLA2 rules in `spec/`. Freeze v5.4 added the rules on probing before REG1, a limit per source address, the length of answers and KEEPALIVE of any length. Freeze v5.5 removes causes of inconclusive rows that lay with the harness. It starts a fresh process for each trial, uses IPv4 loopback, and sends synthetic SRT and SRTLA2 datagrams.
+This suite checks observable sender and receiver behavior against the frozen SRTLA2 rules in `spec/`. Freeze v5.4 added the rules on probing before REG1, a limit per source address, the length of answers and KEEPALIVE of any length. Freeze v5.5 removes causes of inconclusive rows that lay with the harness. It starts a fresh process for each trial, uses IPv4 loopback by default (with optional IPv6 1452-byte OPS-02 and mixed-family loopback arms when a profile sets `address_families`), and sends synthetic SRT and SRTLA2 datagrams.
 
 The current suite freeze is v5.5. [MISMATCHES.md](MISMATCHES.md) lists every verdict change since the first freeze.
 
