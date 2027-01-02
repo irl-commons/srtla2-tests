@@ -177,6 +177,42 @@ test('a reaction arm records the first REG1 after its REG_NGP', async () => {
   assert.deepEqual((await assess(fixture(name), new FixtureReplay(silent), vectors)).reaction, { kind: 'none' });
 });
 
+test('FMT-03 compares the registration and the liveness of the link after bare and padded REG_ERR', () => {
+  const arm = (kind: 'REG1' | 'none', keepalive: boolean, accepts_reg2: boolean): Outcome => ({
+    status: 'passed', detail: '', reaction: { kind, keepalive, accepts_reg2 },
+  });
+  const bare = arm('none', true, true);
+  assert.equal(reactionVerdict(bare, arm('none', true, true)).status, 'passed');
+  assert.equal(reactionVerdict(arm('REG1', false, false), arm('REG1', false, false)).status, 'passed');
+  // Each signal alone decides.
+  for (const padded of [arm('REG1', true, true), arm('none', false, true), arm('none', true, false)]) {
+    const outcome = reactionVerdict(bare, padded);
+    assert.equal(outcome.status, 'failed', outcome.detail);
+    assert.equal(outcome.failedRule, 'FMT-03');
+    assert.equal(reactionVerdict(padded, bare).status, 'failed');
+  }
+  assert.equal(
+    reactionVerdict(bare, arm('REG1', false, false)).detail,
+    'Bare: no REG1, KEEPALIVE, REG2 accepted. Padded: REG1, no KEEPALIVE, REG2 not accepted',
+  );
+});
+
+test('a refusal arm records REG1, KEEPALIVE and the accepted REG2 after its REG_ERR', async () => {
+  for (const [name, refusal] of [['tx-regerr-bare-reaction', '9210'], ['tx-regerr-padded-reaction', '9210' + '00'.repeat(30)]]) {
+    const outcome = await assess(fixture(name), new FixtureReplay(example(name)), vectors);
+    assert.deepEqual(outcome.reaction, { kind: 'none', keepalive: true, accepts_reg2: true });
+    const sent = outcome.trace?.flatMap((event) => (event.action === 'send' ? [event.bytes] : []));
+    assert.equal(sent?.length, 2);
+    assert.equal(sent?.[0], refusal);
+    const silent = { ...example(name), 'regerr-reaction': [], 'reg2-after-regerr': [] };
+    assert.deepEqual((await assess(fixture(name), new FixtureReplay(silent), vectors)).reaction,
+      { kind: 'none', keepalive: false, accepts_reg2: false });
+    const again = new FixtureReplay({ ...silent, 'regerr-reaction': [['a', vectors.reg1.toString('hex'), 0.8]] });
+    assert.deepEqual((await assess(fixture(name), again, vectors)).reaction,
+      { kind: 'REG1', keepalive: false, accepts_reg2: false });
+  }
+});
+
 test('ERR-03 is not applicable without a repeat on a link', async () => {
   const name = 'tx-reg1-timer-retry-spacing';
   const answers = example(name);

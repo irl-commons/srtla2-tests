@@ -161,3 +161,12 @@ The weekly run of `ee25807` left rows inconclusive for reasons that lay with the
 - **Reason:** `tx-confirmed-attempt-never-sent` kept all links silent for 12 seconds before it offered a REG2 with a Sender ID the sender never sent. A sender that gives up 10 seconds after its last link failed exited before the offer could be judged.
 - **Frozen:** The offer went out after 12 seconds of silence.
 - **Revised:** The offer goes out one second after the first REG2 with the stored group, and after 12 seconds at the latest. The rest of the case is unchanged. The observation `tx-confirmed-attempt-current-id` (REG-15) shares the case and changes the same way.
+
+## v5.6 · REG_ERR in the padding pairs
+
+### v5.6-01 · FMT-03 · Padded REG_ERR compared directly
+
+- **Rule:** "A sender MUST treat a REG3, REG_ERR or REG_NGP … that is padded with zero bytes to 32 bytes the same as the packet without padding, in everything that concerns registration and whether a link is alive."
+- **Reason:** The FMT-03 row came from four pairs: REG3, REG_NGP and two forms of KEEPALIVE. REG_ERR ran only in the observations `tx-regerr-bare` and `tx-regerr-padded`, which give no verdict. A sender that recognizes REG_ERR only at 2 bytes passed the row.
+- **Frozen:** No pair for REG_ERR.
+- **Revised:** The new pair `tx-regerr-padding` compares two arms without a control: `tx-regerr-bare-reaction` and `tx-regerr-padded-reaction`. Each arm uses one link and answers the first REG1 of a fresh sender with REG_ERR, bare or padded to 32 bytes. For 2.5 seconds it records whether the sender sends REG1 again and whether it sends KEEPALIVE, which shows that the sender counts the link as alive. Then it answers the latest REG1 with a valid REG2 and records whether the sender accepts it, which shows whether the registration is still open. A trial pair passes when both arms give the same three answers, and fails otherwise. The arms do not compare delays: the timers of a sender can run on a tick of one second, so the same sender can send its next packet a whole second later. An arm that the host timing check set aside, or whose program exited, leaves its trial pair inconclusive. The pair does not ask what a sender should do after REG_ERR, which the rules leave to the sender. Both observations stay.

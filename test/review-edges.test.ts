@@ -33,6 +33,21 @@ test('FMT-03 pairs compare the reactions that the live summary keeps', () => {
   assert.deepEqual(pair.rounds.map((round) => round.status), ['failed', 'failed', 'failed']);
 });
 
+test('the REG_ERR pair gives FMT-03 its verdict from the signals that the live summary keeps', () => {
+  const arm = (reaction: Outcome['reaction']): Pick<CaseRuns, 'rounds'> => ({
+    rounds: Array.from({ length: runs }, () => summary({ status: 'passed', detail: 'raw', reaction })),
+  });
+  const refused = { kind: 'none', keepalive: true, accepts_reg2: true } as const;
+  const pair = (padded: Outcome['reaction']) => pairRecords(new Map([
+    ['tx-regerr-bare-reaction', arm(refused)], ['tx-regerr-padded-reaction', arm(padded)],
+  ]));
+  const [same] = pair(refused);
+  assert.deepEqual([same.case, same.rules, same.rounds.map((round) => round.status)],
+    ['tx-regerr-padding', ['FMT-03'], ['passed', 'passed', 'passed']]);
+  const [other] = pair({ ...refused, keepalive: false });
+  assert.deepEqual(other.rounds.map((round) => round.status), ['failed', 'failed', 'failed']);
+});
+
 test('a measured absence is vetoed by host timing like a pass', () => {
   const absent: Outcome = { status: 'not applicable', detail: 'no repeat' };
   assert.equal(withTimingGuard(absent, 51_000_000).reason, 'event_loop_delay');
