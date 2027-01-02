@@ -1,4 +1,5 @@
 import { Packet } from './wire.ts';
+import type { AddressFamily } from './loopback.ts';
 import type { PacketRecord, Peer, Role, Vectors } from './wire.ts';
 
 export type Status = 'passed' | 'failed' | 'inconclusive' | 'not testable' | 'not applicable' | 'observation';
@@ -19,6 +20,7 @@ export interface Case {
   readonly links?: number;
   readonly observe?: boolean;
   readonly external?: boolean;
+  readonly family?: AddressFamily;
   readonly control?: Case['play'];
   // An observation whose rule still gets a row: inconclusive, labelled "measured", with the counts the
   // case recorded, for a rule that names no number to judge them against.
